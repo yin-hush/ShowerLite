@@ -891,8 +891,9 @@ final class PangGuaiPage {
                         }
                     }
                     PangGuaiApi.createAfterPay(t, finalOrder);
+                    final String billedOrder = finalOrder;
                     if (epoch == generation) {
-                        handler.post(() -> setMessage("本次用水已计费，订单 " + finalOrder, false));
+                        handler.post(() -> setMessage("本次用水已计费，订单 " + billedOrder, false));
                     }
                 } catch (Exception ignored) {}
             });
