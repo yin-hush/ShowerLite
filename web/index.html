@@ -121,6 +121,7 @@ function toast(msg){
 }
 function load(k,d){try{var v=localStorage.getItem('campus_'+k);return v===null?d:JSON.parse(v)}catch(e){return d}}
 function save(k,v){try{localStorage.setItem('campus_'+k,JSON.stringify(v))}catch(e){}}
+function drop(k){try{localStorage.removeItem('campus_'+k)}catch(e){}}
 function maskPhone(p){return p&&p.length===11?p.slice(0,3)+' ···· '+p.slice(7):(p||'')}
 function uid(){return Math.random().toString(36).slice(2,11)}
 
@@ -274,9 +275,8 @@ function huiLogin(){
   var loginBtn=el('button',{class:'primary',text:'登录',style:'width:100%'});
   var notice=el('div',{class:'notice'});
   box.appendChild(loginBtn);box.appendChild(notice);
-  box.appendChild(el('p',{class:'mini',text:'删除设备只移除本应用快捷入口，不影响账号收藏。'}));
   box.appendChild(el('div',{class:'space'}));
-  box.appendChild(el('p',{class:'mini',text:'短信登录不通？可用 Token 直接登录（业务接口只认 Token）：'}));
+  box.appendChild(el('p',{class:'mini',text:'慧生活网页登录需先在安卓版「校园生活」中登录，点「更多 → 复制 Token（CK）」，再把 Token 粘贴到下方。原因：官方服务端会拦截浏览器发起的短信登录。'}));
   var tInp=el('input',{placeholder:'粘贴 Token'});
   var tBtn=el('button',{text:'用 Token 登录',style:'width:100%;margin-top:8px'});
   box.appendChild(tInp);box.appendChild(tBtn);
@@ -516,7 +516,8 @@ function huiMore(){
     el('button',{class:'opt',text:'支付方式：'+(load('hui_pay',0)===0?'支付宝免密（默认）':'校园钱包'),onclick:function(){setTimeout(huiPayDialog,50)}}),
     el('button',{class:'opt',text:'退出慧生活登录',onclick:function(){setTimeout(function(){
       dialog('退出慧生活登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
-        localStorage.removeItem('hui_token');store.hui.token='';render();
+        // 注意存储键带 campus_ 前缀，必须用 drop() 才能真正删掉，否则重开页面会又自动登录
+        drop('hui_token');drop('hui_phone');store.hui.token='';store.hui.phone='';render();
       }}]);
     },50)}})
   ]),[{t:'关闭'}]);
@@ -595,6 +596,29 @@ function pgLogin(){
   box.appendChild(el('div',{class:'space'}));
   var loginBtn=el('button',{class:'primary',text:'登录',style:'width:100%'});
   var notice=el('div',{class:'notice'});box.appendChild(loginBtn);box.appendChild(notice);
+  box.appendChild(el('p',{class:'hint',text:'验证码每日有次数限制，请勿频繁操作'}));
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'mini',text:'也可用 Token 登录：在安卓版「校园生活」胖乖生活页点「更多 → 复制 Token（CK）」，粘贴到下方。'}));
+  var ptInp=el('input',{placeholder:'粘贴胖乖 Token'});
+  var ptBtn=el('button',{text:'用 Token 登录',style:'width:100%;margin-top:8px'});
+  box.appendChild(ptInp);box.appendChild(ptBtn);
+  ptBtn.onclick=async function(){
+    if(busy)return;
+    var t=ptInp.value.trim();
+    if(!t){toast('请先粘贴 Token');return}
+    busy=true;ptBtn.disabled=true;ptBtn.textContent='验证中…';
+    try{
+      var j=await qk('user/balance',{},t,false);
+      if(!qkOk(j))throw new Error(qkMsg(j)||'Token 无效');
+      save('pg_token',t);
+      store.pg={token:t,phone:load('pg_phone',''),devices:load('pg_devices',[]),balance:''};
+      render();
+    }catch(e){
+      toast(e.message||'Token 登录失败');
+      ptBtn.disabled=false;ptBtn.textContent='用 Token 登录';
+    }
+    busy=false;
+  };
   $('#main').innerHTML='';$('#main').appendChild(box);
   function tick(){var left=Math.max(0,Math.ceil((load('pg_sms_deadline',0)-Date.now())/1000));
     smsBtn.textContent=left>0?(left+'秒后重发'):'获取验证码';smsBtn.disabled=busy||left>0;if(left>0)setTimeout(tick,1000)}
@@ -819,7 +843,7 @@ function pgMore(){
     el('button',{class:'opt',text:'设备诊断',onclick:function(){setTimeout(pgDiag,50)}}),
     el('button',{class:'opt',text:'退出胖乖登录',onclick:function(){setTimeout(function(){
       dialog('退出胖乖登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
-        localStorage.removeItem('pg_token');store.pg.token='';render()}}]);},50)}})
+        drop('pg_token');drop('pg_phone');store.pg.token='';store.pg.phone='';render()}}]);},50)}})
   ]),[{t:'关闭'}]);
 }
 function pgPayDialog(){

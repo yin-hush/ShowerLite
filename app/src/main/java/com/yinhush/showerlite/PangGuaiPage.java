@@ -247,6 +247,8 @@ final class PangGuaiPage {
         smsButton = button("获取验证码", false, v -> sendSms());
         smsRow.addView(smsButton, new LinearLayout.LayoutParams(-2, dp(46)));
         body.addView(smsRow);
+        gap(body, 8);
+        body.addView(text("验证码每日有次数限制，请勿频繁操作", 12, GRAY));
         gap(body, 22);
 
         loginButton = button("登录", true, v -> doLogin());
@@ -732,6 +734,7 @@ final class PangGuaiPage {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("退出", (a, w) -> {
                     generation++;
+                    // 仅清本机缓存，不调服务端退出接口（避免吊销帮他人取到的 Token）
                     store.pgLogout();
                     token = "";
                     phone = "";

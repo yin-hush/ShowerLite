@@ -106,6 +106,9 @@ final class UpdateManager {
         req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
         req.setMimeType("application/vnd.android.package-archive");
+        // 允许覆盖同名旧文件：避免修复重传后 DownloadManager 另存 "-1" 副本、
+        // 用户从通知栏装到旧文件的问题
+        req.allowOverwrite(true);
         return dm.enqueue(req);
     }
 }

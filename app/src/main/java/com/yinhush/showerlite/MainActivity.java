@@ -466,12 +466,35 @@ public class MainActivity extends Activity {
         page.addView(settingsItem("检查更新", "当前版本 " + versionName(), v -> checkUpdate()));
         gap(page, 12);
         page.addView(settingsItem("关于", "版本说明与免责声明", v -> showAbout()));
+        gap(page, 26);
+        page.addView(usageNote());
 
         return page;
     }
 
-    private View settingsItem(String title, String subtitle, View.OnClickListener click) {
-        LinearLayout card = row();
+    /** 设置页底部使用说明（常驻展示，不弹窗）。 */
+    private View usageNote() {
+        LinearLayout card = column();
+        card.setPadding(dp(16), dp(14), dp(16), dp(16));
+        card.setBackground(shape(CARD, 14));
+        TextView title = text("使用说明", 15, INK);
+        title.setTypeface(null, Typeface.BOLD);
+        card.addView(title);
+        gap(card, 8);
+        String[] notes = {
+                "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。",
+                "· 复制的登录信息（Token）切勿发给他人；本工具只在手机本地保存信息，泄露后果自负。"
+        };
+        for (String n : notes) {
+            TextView line = text(n, 12, GRAY);
+            line.setLineSpacing(dp(3), 1f);
+            card.addView(line);
+            gap(card, 4);
+        }
+        return card;
+    }
+
+    private View settingsItem(String title, String subtitle, View.OnClickListener click) {        LinearLayout card = row();
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         card.setBackground(shape(CARD, 14));
         LinearLayout col = column();
@@ -908,6 +931,8 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("退出", (a, w) -> {
                     generation++;
+                    // 只删除本机加密缓存，不调用任何服务端退出接口：
+                    // 这样帮他人取到的 Token 不会因本机退出而被吊销。
                     store.logout();
                     token = "";
                     message = "";
