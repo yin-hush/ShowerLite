@@ -63,11 +63,17 @@ final class PangGuaiPage {
     private LinearLayout deviceList;
     private View emptyView;
     private Button smsButton, loginButton;
+    private Runnable onRootChanged;   // root 重建后通知外部重新挂载
     private int dp(float n) { return (int) (activity.getResources().getDisplayMetrics().density * n + .5f); }
 
-    PangGuaiPage(Activity activity, Store store) {
+    PangGuaiPage(Activity activity, Store store, Runnable onRootChanged) {
         this.activity = activity;
         this.store = store;
+        this.onRootChanged = onRootChanged;
+    }
+
+    private void notifyRootChanged() {
+        if (onRootChanged != null) onRootChanged.run();
     }
 
     private AppPalette palette() { return AppPalette.from(activity); }
@@ -250,6 +256,7 @@ final class PangGuaiPage {
         body.addView(notice);
         notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         updateCooldown();
+        notifyRootChanged();
     }
 
     private void updateCooldown() {
@@ -416,6 +423,7 @@ final class PangGuaiPage {
         deviceList = column();
         body.addView(deviceList);
         renderDevices();
+        notifyRootChanged();
     }
 
     private View pgTab(LinearLayout parent, String label, boolean active, final int index) {

@@ -173,7 +173,7 @@ public class MainActivity extends Activity {
         if (token.isEmpty() || store.reauth()) showLogin();
         else showHome();
         if (pangGuaiMode) {
-            pgPage = new PangGuaiPage(this, store);
+            pgPage = new PangGuaiPage(this, store, this::syncModuleView);
             pgPage.onCreate();
         }
         syncModuleView();
@@ -428,7 +428,7 @@ public class MainActivity extends Activity {
         pangGuaiMode = toPangGuai;
         updateModuleButtons();
         if (pangGuaiMode) {
-            if (pgPage == null) pgPage = new PangGuaiPage(this, store);
+            if (pgPage == null) pgPage = new PangGuaiPage(this, store, this::syncModuleView);
             pgPage.onCreate();
         } else if (settingsMode) {
             settingsView = buildSettingsView();
@@ -877,6 +877,8 @@ public class MainActivity extends Activity {
                 .setMessage("校园生活：慧生活798 + 胖乖生活 双模块精简无广告客户端。\n\n"
                         + "慧生活：淋浴/洗烘/吹风/饮水/常用设备；胖乖生活：饮水等设备与历史记录。支持扫码添加。\n\n"
                         + "非官方项目，凭证加密保存在本机。删除设备只影响本应用快捷入口。\n\n"
+                        + "钱包充值等操作请在官方app完成，本APP只作为个人学习工具使用。如有侵权，请联系删除。\n\n"
+                        + "本项目仅限个人学习使用，请勿大量分享、传播或用于贩卖等商业用途。\n\n"
                         + "协议参考 life-798 / WaterLite / ilife798 / qiekj 等开源项目。")
                 .setPositiveButton("知道了", null)
                 .show();
