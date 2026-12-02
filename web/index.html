@@ -316,13 +316,14 @@ function huiLogin(){
     if(!/^\d{4,8}$/.test(c)){toast('请填写短信验证码');return}
     busy=true;loginBtn.disabled=true;loginBtn.textContent='登录中…';notice.textContent='';
     try{
-      // 只发一次请求：安卓身份+安卓盐（与安卓官方客户端一致）。
+      // 只发一次请求：不带 sign，走「cid 客户端」登录协议（浏览器实测可用，
+      // 参考 Wsl1010/-798-：服务端对携带 cid 的登录请求不验签，且短信码校验放行）。
       // 短信验证码一次性，绝不做多身份轮试——失败只能重新获取短信码再试。
-      var sign=hexMd5('authCode='+c+'&un='+p+SALT);
-      var j=await ilife('POST','/acc/login?sign='+sign,{un:p,authCode:c},'',null);
+      var j=await ilife('POST','/acc/login',
+        {openCode:'',authCode:c,un:p,cid:'drinkwaterapp123456789'},'',null);
       window.__loginDiag='【浏览器UA】'+navigator.userAgent
         +'\n\n【短信发送】'+(window.__smsDiag||'未记录')
-        +'\n\n【登录请求】安卓身份+安卓盐 → code='+j.code+' msg='+(j.msg||'')+'\n  sign='+sign;
+        +'\n\n【登录请求】cid客户端协议 → code='+j.code+' msg='+(j.msg||'');
       if(j.code!==0){
         var m=j.msg||('登录失败（'+j.code+'）');
         throw new Error(/短信验证码错误|验证码不正确|验证码错误/.test(m)?m+'。请重新获取短信验证码后立即登录':m);

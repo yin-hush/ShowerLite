@@ -83,6 +83,15 @@ sign = md5("authCode=" + 短信码 + "&un=" + 手机号 + SALT)
 SALT = AbCdEfGhIjKlMnOpQrStUvWxYz12345
 ```
 
+纯浏览器（网页版）另有免验签通道：不带 `sign`，body 携带 `cid` 客户端标识，
+服务端对这类请求不验签、短信码校验也放行（2026-12 实测可用）：
+
+```
+POST https://i.ilife798.com/api/v1/acc/login
+
+{"openCode":"","authCode":"短信码","un":"手机号","cid":"drinkwaterapp123456789"}
+```
+
 设备接口 `/dev/start`、`/dev/end`、`/ui/app/*` **不需要签名**，只需 `Authorization`。
 启动参数：`/dev/start?did=<id>&upgrade=true&ptype=21&rcp=false&cnt=1&args=`（默认支付宝），失败后可用 `ptype=91` 重试。
 
