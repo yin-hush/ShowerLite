@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private TextView notice, accountLabel, balanceLabel;
+    private ImageView privacyEye;
     private EditText phoneInput, captchaInput, smsInput;
     private Button smsButton, loginButton;
     private ImageView captchaImage;
@@ -445,6 +446,8 @@ public class MainActivity extends Activity {
         else v = (root != null ? findHuiPage() : null);
         if (v != null && v.getParent() == null) pageHost.addView(v, new FrameLayout.LayoutParams(-1, -1));
         updateModuleButtons();
+        updatePrivacyEye();
+        if (pgPage != null) pgPage.applyPrivacy();
     }
 
     /** 设置页：收纳两个模块共用的全局功能。 */
@@ -456,8 +459,6 @@ public class MainActivity extends Activity {
         TextView head = text("设置", 22, BLUE);
         head.setTypeface(null, Typeface.BOLD);
         page.addView(head);
-        gap(page, 6);
-        page.addView(text("全局功能，对两个模块都生效", 13, GRAY));
         gap(page, 26);
 
         page.addView(settingsItem("外观主题", "亮色 / 暗色 / 跟随系统", v -> showThemeDialog()));
@@ -746,12 +747,24 @@ public class MainActivity extends Activity {
         barScroll.addView(bar);
         page.addView(barScroll, new LinearLayout.LayoutParams(-1, -2));
 
+        LinearLayout accountRow = row();
+        accountRow.setPadding(dp(20), 0, dp(14), 0);
         accountLabel = text("", 13, GRAY);
-        accountLabel.setPadding(dp(20), 0, dp(20), 0);
-        page.addView(accountLabel);
+        accountRow.addView(accountLabel, new LinearLayout.LayoutParams(0, -2, 1f));
         balanceLabel = text("", 13, GRAY);
-        balanceLabel.setPadding(dp(20), dp(4), dp(20), 0);
-        page.addView(balanceLabel);
+        balanceLabel.setPadding(dp(8), 0, dp(8), 0);
+        accountRow.addView(balanceLabel);
+        privacyEye = new ImageView(this);
+        privacyEye.setImageResource(R.drawable.ic_eye);
+        int eyeTint = GRAY;
+        privacyEye.setColorFilter(eyeTint);
+        privacyEye.setPadding(dp(4), dp(4), dp(4), dp(4));
+        privacyEye.setClickable(true);
+        privacyEye.setFocusable(true);
+        privacyEye.setOnClickListener(v -> togglePrivacy());
+        accountRow.addView(privacyEye, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        page.addView(accountRow);
+        updatePrivacyEye();
         notice = text("", 13, GRAY);
         notice.setPadding(dp(20), dp(6), dp(20), 0);
         page.addView(notice);
@@ -887,8 +900,13 @@ public class MainActivity extends Activity {
         setMessage("正在检查更新…", false);
         job(() -> UpdateManager.check(), info -> {
             if (!info.ok()) {
+                String detail = info.error;
+                String hint = "无法连接 GitHub，请检查网络；国内网络可能需要开启代理（VPN）后重试。";
+                if (detail != null && (detail.contains("APK") || detail.contains("Release"))) {
+                    hint = "GitHub 可连接，但 Release 附件读取异常，请稍后重试。";
+                }
                 new AlertDialog.Builder(this).setTitle("检查更新失败")
-                        .setMessage(info.error + "\n\n请检查网络，必要时使用代理后重试。")
+                        .setMessage(detail + "\n\n" + hint)
                         .setPositiveButton("知道了", null).show();
                 setMessage("", false);
                 return;
@@ -920,7 +938,12 @@ public class MainActivity extends Activity {
                     })
                     .show();
             setMessage("", false);
-        }, e -> setMessage("检查更新失败：" + safeError(e), true));
+        }, e -> {
+            setMessage("", false);
+            new AlertDialog.Builder(this).setTitle("检查更新失败")
+                    .setMessage(safeError(e) + "\n\n无法连接 GitHub，请检查网络；国内网络可能需要开启代理（VPN）后重试。")
+                    .setPositiveButton("知道了", null).show();
+        });
     }
 
     private View tab(LinearLayout parent, String label, boolean active, final int index) {
@@ -964,8 +987,9 @@ public class MainActivity extends Activity {
 
     private void renderDevices() {
         if (loginPage || deviceList == null) return;
-        setText(accountLabel, maskPhone(phone));
-        setText(balanceLabel, wallet.isEmpty() ? "" : "钱包：" + wallet);
+        boolean hide = store.privacy();
+        setText(accountLabel, hide ? "手机号 ****" : maskPhone(phone));
+        setText(balanceLabel, wallet.isEmpty() ? "" : (hide ? "钱包：****" : "钱包：" + wallet));
         setText(notice, message);
         notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         List<Device> shown = new ArrayList<>();
@@ -1170,6 +1194,21 @@ public class MainActivity extends Activity {
 
     private String maskPhone(String p) {
         return p.length() == 11 ? p.substring(0, 3) + " ···· " + p.substring(7) : p;
+    }
+
+    private void updatePrivacyEye() {
+        if (privacyEye == null) return;
+        boolean hide = store.privacy();
+        privacyEye.setImageResource(hide ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+        privacyEye.setColorFilter(GRAY);
+        privacyEye.setContentDescription(hide ? "显示手机号和余额" : "隐藏手机号和余额");
+    }
+
+    private void togglePrivacy() {
+        store.privacy(!store.privacy());
+        updatePrivacyEye();
+        renderDevices();
+        if (pgPage != null) pgPage.applyPrivacy();
     }
 
     private void save() { store.devices(phone, devices); }

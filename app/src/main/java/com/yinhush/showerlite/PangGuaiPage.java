@@ -58,7 +58,8 @@ final class PangGuaiPage {
     private final List<View> pgTabViews = new ArrayList<>();
 
     private FrameLayout root;
-    private TextView notice, balanceLabel;
+    private TextView notice, balanceLabel, phoneLabel;
+    private ImageView privacyEye;
     private LinearLayout deviceList;
     private View emptyView;
     private Button smsButton, loginButton;
@@ -350,6 +351,8 @@ final class PangGuaiPage {
         android.widget.HorizontalScrollView btnScroll = new android.widget.HorizontalScrollView(activity);
         btnScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout btns = row();
+        Button refresh = button("刷新", false, v -> loadDevices(false));
+        btns.addView(refresh);
         Button scan = button("扫一扫", false, v -> {
             if (busy) return;
             try {
@@ -358,11 +361,9 @@ final class PangGuaiPage {
                 Toast.makeText(activity, "无法打开扫码", Toast.LENGTH_SHORT).show();
             }
         });
-        btns.addView(scan);
-        Button refresh = button("刷新", false, v -> loadDevices(false));
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(46));
-        rp.leftMargin = dp(8);
-        btns.addView(refresh, rp);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(46));
+        sp.leftMargin = dp(8);
+        btns.addView(scan, sp);
         Button more = button("更多", false, this::showMore);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, dp(46));
         mp.leftMargin = dp(8);
@@ -371,12 +372,22 @@ final class PangGuaiPage {
         bar.addView(btnScroll, new LinearLayout.LayoutParams(0, dp(50), 1f));
         page.addView(bar);
 
-        TextView sub = text("手机号 " + maskPhone(phone), 13, GRAY);
-        sub.setPadding(dp(20), 0, dp(20), 0);
-        page.addView(sub);
+        LinearLayout accountRow = row();
+        accountRow.setPadding(dp(20), 0, dp(14), 0);
+        phoneLabel = text("手机号 " + maskPhone(phone), 13, GRAY);
+        accountRow.addView(phoneLabel, new LinearLayout.LayoutParams(0, -2, 1f));
         balanceLabel = text(balance.isEmpty() ? "" : balance, 13, GRAY);
-        balanceLabel.setPadding(dp(20), dp(4), dp(20), 0);
-        page.addView(balanceLabel);
+        balanceLabel.setPadding(dp(8), 0, dp(8), 0);
+        accountRow.addView(balanceLabel);
+        privacyEye = new ImageView(activity);
+        privacyEye.setColorFilter(GRAY);
+        privacyEye.setPadding(dp(4), dp(4), dp(4), dp(4));
+        privacyEye.setClickable(true);
+        privacyEye.setFocusable(true);
+        privacyEye.setOnClickListener(v -> togglePrivacy());
+        accountRow.addView(privacyEye, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        page.addView(accountRow);
+        updatePrivacyEye();
         notice = text(message, 13, GRAY);
         notice.setPadding(dp(20), dp(6), dp(20), 0);
         page.addView(notice);
@@ -447,7 +458,9 @@ final class PangGuaiPage {
 
     private void renderDevices() {
         if (loginPage || deviceList == null) return;
-        setText(balanceLabel, balance);
+        boolean hide = store.privacy();
+        setText(phoneLabel, "手机号 " + (hide ? "****" : maskPhone(phone)));
+        setText(balanceLabel, hide ? (balance.isEmpty() ? "" : "****") : balance);
         setText(notice, message);
         notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         int filter = PG_TAB_DTYPE[pgTab];
@@ -593,6 +606,27 @@ final class PangGuaiPage {
 
     private String maskPhone(String p) {
         return p.length() == 11 ? p.substring(0, 3) + " ···· " + p.substring(7) : p;
+    }
+
+    private void updatePrivacyEye() {
+        if (privacyEye == null) return;
+        boolean hide = store.privacy();
+        privacyEye.setImageResource(hide ? R.drawable.ic_eye_off : R.drawable.ic_eye);
+        privacyEye.setColorFilter(GRAY);
+        privacyEye.setContentDescription(hide ? "显示手机号和余额" : "隐藏手机号和余额");
+    }
+
+    private void togglePrivacy() {
+        store.privacy(!store.privacy());
+        updatePrivacyEye();
+        renderDevices();
+        // MainActivity 会自行刷新其眼睛图标，这里无需回调
+    }
+
+    /** 由 MainActivity 的隐私开关调用，刷新本页显示。 */
+    void applyPrivacy() {
+        updatePrivacyEye();
+        renderDevices();
     }
 
     private void showMore(View anchor) {
@@ -755,7 +789,7 @@ final class PangGuaiPage {
         }, s -> {
             balance = s;
             store.pgBalance(phone, s);
-            setText(balanceLabel, s);
+            renderDevices();
             Toast.makeText(activity, s, Toast.LENGTH_LONG).show();
         }, e -> setMessage(safeError(e), true));
     }

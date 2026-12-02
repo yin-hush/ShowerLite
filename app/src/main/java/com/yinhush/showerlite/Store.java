@@ -187,4 +187,8 @@ final class Store {
     void pgBalance(String phone, String value) {
         if (!value.equals(pgBalance(phone))) prefs.edit().putString("pg_balance." + phone, value).apply();
     }
+
+    /** 隐私模式：隐藏手机号与钱包余额，两个模块共用。默认关闭（显示）。 */
+    boolean privacy() { return prefs.getBoolean("privacy_mode", false); }
+    void privacy(boolean hide) { prefs.edit().putBoolean("privacy_mode", hide).apply(); }
 }
