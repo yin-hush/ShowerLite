@@ -88,6 +88,7 @@ public class MainActivity extends Activity {
     private AlertDialog addDialog;
     private DownloadManager downloadManager;
     private BroadcastReceiver downloadReceiver;
+    private String pendingCrash = "";
 
     private int dp(float n) { return (int) (getResources().getDisplayMetrics().density * n + .5f); }
 
@@ -148,7 +149,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        CrashLog.install(getApplicationContext());
         super.onCreate(state);
+        pendingCrash = CrashLog.read(this);
+        if (!pendingCrash.isEmpty()) CrashLog.clear(this);
         store = new Store(this);
         phone = store.phone();
         try {
@@ -162,6 +166,22 @@ public class MainActivity extends Activity {
         registerDownloadReceiver();
         if (token.isEmpty() || store.reauth()) showLogin();
         else showHome();
+        if (!pendingCrash.isEmpty()) showCrashReport();
+    }
+
+    private void showCrashReport() {
+        final String log = pendingCrash.length() > 3000
+                ? pendingCrash.substring(0, 3000) + "\n…（已截断）" : pendingCrash;
+        new AlertDialog.Builder(this)
+                .setTitle("上次启动异常记录")
+                .setMessage(log)
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("复制日志", (a, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("crash", pendingCrash));
+                    Toast.makeText(this, "已复制，可发给我排查", Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private void registerDownloadReceiver() {
@@ -191,7 +211,20 @@ public class MainActivity extends Activity {
                 }
             }
         };
-        registerReceiver(downloadReceiver, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+        try {
+            // Android 14+（targetSdk 34+）动态注册广播必须声明导出策略，
+            // 否则抛 SecurityException 导致启动闪退。
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(downloadReceiver,
+                        new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                        Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(downloadReceiver,
+                        new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+            }
+        } catch (Exception e) {
+            CrashLog.soft(this, "registerReceiver", e);
+        }
     }
 
     @Override
