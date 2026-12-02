@@ -90,6 +90,8 @@ input:focus{border-color:var(--blue)}
 <script>
 /* ================= 常量与工具 ================= */
 var SALT='AbCdEfGhIjKlMnOpQrStUvWxYz12345';
+var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证码验证过的 iOS 登录盐
+var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
 var VERSION='1.0.0';
@@ -191,8 +193,9 @@ function hexMd5(s){
 }
 
 /* ================= 网络请求 ================= */
-async function ilife(method,path,body,token){
+async function ilife(method,path,body,token,identity){
   var headers={'VersionCode':'3.1.9','ApplicationType':'1,1','Accept-Language':'zh-Hans-CN;q=1'};
+  if(identity==='ios'){delete headers['ApplicationType'];headers['User-Agent']=UA_IOS}
   if(token)headers['Authorization']=token;
   var init={method:method,headers:headers};
   if(body!==undefined){headers['Content-Type']='application/json; charset=utf-8';init.body=JSON.stringify(body)}
@@ -310,9 +313,23 @@ function huiLogin(){
     if(!/^\d{4,8}$/.test(c)){toast('请填写短信验证码');return}
     busy=true;loginBtn.disabled=true;loginBtn.textContent='登录中…';notice.textContent='';
     try{
-      var sign=hexMd5('authCode='+c+'&un='+p+SALT);
-      var j=await ilife('POST','/acc/login?sign='+sign,{un:p,authCode:c});
-      if(j.code!==0)throw new Error(j.msg||'登录失败（'+j.code+'）');
+      // 服务端按客户端身份验签。浏览器无法伪造 UA，故逐一尝试已知可用的两套身份：
+      // ① iOS 身份（研究项目用真实验证码验证过）；② Android 身份（App 在用）。
+      var plans=[
+        {name:'ios', salt:SALT_IOS, identity:'ios'},
+        {name:'android', salt:SALT, identity:null}
+      ];
+      var j=null,lastMsg='';
+      for(var pi=0;pi<plans.length;pi++){
+        var pl=plans[pi];
+        var sign=hexMd5('authCode='+c+'&un='+p+pl.salt);
+        j=await ilife('POST','/acc/login?sign='+sign,{un:p,authCode:c},'',pl.identity);
+        if(j.code===0)break;
+        lastMsg=j.msg||'登录失败（'+j.code+'）';
+        // 验证码类错误说明请求本身已到服务端、无需再换身份
+        if(/验证码|升级|频繁|次数/.test(lastMsg))break;
+      }
+      if(!j||j.code!==0)throw new Error(lastMsg||'登录失败');
       var al=(j.data&&j.data.al)||{},t=al.token||'';
       if(!t)throw new Error('登录返回异常，请重试');
       save('hui_token',t);save('hui_phone',p);
