@@ -47,7 +47,14 @@ final class PangGuaiApi {
     static final class Device {
         final String goodsId;
         final String name;
-        Device(String id, String name) { this.goodsId = id; this.name = name; }
+        int dtype;   // 8=饮水 6=淋浴 10=洗烘 20=吹风 0=其它
+        boolean pinned;
+        Device(String id, String name) { this(id, name, 8); }
+        Device(String id, String name, int dtype) {
+            this.goodsId = id;
+            this.name = name;
+            this.dtype = dtype;
+        }
     }
 
     static final class Unlock {
@@ -148,7 +155,10 @@ final class PangGuaiApi {
             JSONObject o = (JSONObject) node;
             String goodsId = o.optString("goodsId", "");
             if (!goodsId.isEmpty() && !hasDevice(out, goodsId)) {
-                out.add(new Device(goodsId, o.optString("goodsName", "饮水设备")));
+                String nm = o.optString("goodsName", "");
+                if (nm.isEmpty()) nm = o.optString("name", "设备");
+                Device dev = new Device(goodsId, nm, detectType(o));
+                out.add(dev);
             }
             java.util.Iterator<String> it = o.keys();
             while (it.hasNext()) {
@@ -161,6 +171,24 @@ final class PangGuaiApi {
                 try { collectDevices(a.get(i), out); } catch (Exception ignored) {}
             }
         }
+    }
+
+    /** 从设备节点猜测类型：优先服务端类型字段，其次名称关键字。默认饮水(8)。 */
+    private static int detectType(JSONObject o) {
+        String raw = "";
+        String[] keys = {"categoryCode", "category", "typeCode", "deviceType", "type", "dtype", "skillType"};
+        for (String k : keys) if (!o.optString(k, "").isEmpty()) { raw = o.optString(k); break; }
+        String t = raw.toLowerCase();
+        if (t.equals("5") || t.contains("water") || t.contains("drink")) return 8;
+        if (t.equals("6") || t.contains("shower") || t.contains("bath")) return 6;
+        if (t.equals("10") || t.contains("wash") || t.contains("dry")) return 10;
+        if (t.equals("20") || t.contains("hair") || t.contains("blow")) return 20;
+        String nm = o.optString("goodsName", "") + o.optString("name", "");
+        if (nm.contains("淋浴") || nm.contains("热水")) return 6;
+        if (nm.contains("洗") || nm.contains("烘")) return 10;
+        if (nm.contains("吹风") || nm.contains("吹风机")) return 20;
+        if (nm.contains("饮") || nm.contains("水")) return 8;
+        return 8;
     }
 
     private static boolean hasDevice(List<Device> list, String id) {

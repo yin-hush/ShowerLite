@@ -368,13 +368,17 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(CARD);
-        bar.setPadding(0, dp(6), 0, dp(6));
+        bar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        bar.setWeightSum(2f);
 
         huiBtn = moduleButton("慧生活", false);
         pgBtn = moduleButton("胖乖生活", true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1);
-        bar.addView(huiBtn, lp);
-        bar.addView(pgBtn, new LinearLayout.LayoutParams(0, dp(52), 1));
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        lp1.rightMargin = dp(5);
+        bar.addView(huiBtn, lp1);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        lp2.leftMargin = dp(5);
+        bar.addView(pgBtn, lp2);
         return bar;
     }
 
@@ -382,15 +386,12 @@ public class MainActivity extends Activity {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
-        TextView t = text(label, 14, pangGuai ? BLUE : palette.onPrimary);
+        TextView t = text(label, 13, pangGuai ? BLUE : palette.onPrimary);
         t.setTypeface(null, Typeface.BOLD);
+        t.setSingleLine(true);
         t.setTag("label");
         b.addView(t);
         b.setBackground(shape(pangGuai ? palette.primaryContainer : BLUE, 12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -1);
-        lp.leftMargin = dp(12);
-        lp.rightMargin = dp(12);
-        b.setLayoutParams(lp);
         b.setOnClickListener(v -> switchModule(pangGuai));
         return b;
     }
@@ -677,18 +678,7 @@ public class MainActivity extends Activity {
         bar.setMinimumHeight(dp(54));
         refreshButton = button("刷新", false, v -> refresh(false));
         bar.addView(refreshButton);
-        Button scan = button("扫一扫", false, v -> {
-            if (busy) return;
-            try {
-                startActivityForResult(new Intent(this, ScanActivity.class), 30);
-            } catch (Exception e) {
-                Toast.makeText(this, "无法打开扫码：" + e.getMessage(), Toast.LENGTH_SHORT).show();
-            }
-        });
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(46));
-        sp.leftMargin = dp(8);
-        bar.addView(scan, sp);
-        Button add = button("添加", false, v -> { if (!busy) addDialog(""); });
+        Button add = button("添加", false, this::showAddMenu);
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, dp(46));
         ap.leftMargin = dp(8);
         bar.addView(add, ap);
@@ -913,7 +903,7 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         box.addView(t);
         gap(box, 8);
-        TextView s = text("点击右上角「扫一扫」或「添加」\n也可先到慧生活798收藏设备后刷新", 13, GRAY);
+        TextView s = text("点击「添加」可扫码或输入编号\n也可先到慧生活798收藏设备后刷新", 13, GRAY);
         s.setGravity(Gravity.CENTER);
         box.addView(s);
         return box;
@@ -1048,6 +1038,28 @@ public class MainActivity extends Activity {
                     save();
                     renderDevices();
                 }).show();
+    }
+
+    /** 「添加」入口：手动输入 / 扫一扫。 */
+    private void showAddMenu(View anchor) {
+        if (busy) return;
+        android.widget.PopupMenu popup = new android.widget.PopupMenu(this, anchor);
+        popup.getMenu().add("手动输入编号");
+        popup.getMenu().add("扫一扫添加");
+        popup.setOnMenuItemClickListener(item -> {
+            String t = item.getTitle().toString();
+            if (t.equals("扫一扫添加")) {
+                try {
+                    startActivityForResult(new Intent(this, ScanActivity.class), 30);
+                } catch (Exception e) {
+                    Toast.makeText(this, "无法打开扫码：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                addDialog("");
+            }
+            return true;
+        });
+        popup.show();
     }
 
     private void addDialog(String raw) {

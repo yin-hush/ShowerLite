@@ -51,11 +51,16 @@ final class PangGuaiPage {
     private String captchaKey = "", smsCode = "";
     private EditText phoneInput, smsInput;
 
+    private static final String[] PG_TABS = {"洗烘", "饮水", "淋浴", "吹风", "常用设备"};
+    private static final int[] PG_TAB_DTYPE = {10, 8, 6, 20, -1};   // -1=全部
+    private int pgTab = 1;   // 默认饮水
+    private final List<View> pgTabViews = new ArrayList<>();
+
     private FrameLayout root;
     private TextView notice, balanceLabel;
     private LinearLayout deviceList;
     private View emptyView;
-    private Button smsButton;
+    private Button smsButton, loginButton;
     private int dp(float n) { return (int) (activity.getResources().getDisplayMetrics().density * n + .5f); }
 
     PangGuaiPage(Activity activity, Store store) {
@@ -235,8 +240,8 @@ final class PangGuaiPage {
         body.addView(smsRow);
         gap(body, 22);
 
-        Button loginBtn = button("登录", true, v -> doLogin());
-        body.addView(loginBtn, new LinearLayout.LayoutParams(-1, dp(50)));
+        loginButton = button("登录", true, v -> doLogin());
+        body.addView(loginButton, new LinearLayout.LayoutParams(-1, dp(50)));
         gap(body, 12);
         notice = text(message, 13, GRAY);
         body.addView(notice);
@@ -299,6 +304,9 @@ final class PangGuaiPage {
         final String code = smsInput.getText().toString().trim();
         if (!p.matches("1[0-9]{10}")) { phoneInput.setError("请输入正确的手机号"); return; }
         if (!code.matches("[0-9]{4,8}")) { smsInput.setError("请填写短信验证码"); return; }
+        setMessage("正在登录…", false);
+        loginButton.setEnabled(false);
+        loginButton.setText("登录中…");
         job(() -> {
             String t = PangGuaiApi.token(api.login(p, code));
             store.pgLogin(p, t);
@@ -311,8 +319,15 @@ final class PangGuaiPage {
             balance = store.pgBalance(p);
             message = "";
             showHome();
-            loadDevices(false);
-        }, e -> setMessage(safeError(e), false));
+            // 用缓存先渲染，稍后再静默拉取，避免登录瞬间界面卡住
+            handler.postDelayed(() -> { if (!loginPage) loadDevices(true); }, 300);
+        }, e -> {
+            if (loginButton != null) {
+                loginButton.setEnabled(true);
+                loginButton.setText("登录");
+            }
+            setMessage(safeError(e), false);
+        });
     }
 
     // ===== 主页 =====
@@ -327,10 +342,16 @@ final class PangGuaiPage {
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout bar = row();
-        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
-        TextView title = text("胖乖生活 · 饮水", 17, BLUE);
+        bar.setPadding(dp(14), dp(8), dp(14), dp(8));
+        bar.setMinimumHeight(dp(54));
+        TextView title = text("胖乖生活", 16, BLUE);
         title.setTypeface(null, Typeface.BOLD);
-        bar.addView(title, new LinearLayout.LayoutParams(0, dp(46), 1));
+        title.setSingleLine(true);
+        bar.addView(title, new LinearLayout.LayoutParams(-2, dp(46)));
+
+        android.widget.HorizontalScrollView btnScroll = new android.widget.HorizontalScrollView(activity);
+        btnScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout btns = row();
         Button scan = button("扫一扫", false, v -> {
             if (busy) return;
             try {
@@ -339,15 +360,17 @@ final class PangGuaiPage {
                 Toast.makeText(activity, "无法打开扫码", Toast.LENGTH_SHORT).show();
             }
         });
-        bar.addView(scan);
+        btns.addView(scan);
         Button refresh = button("刷新", false, v -> loadDevices(false));
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(46));
         rp.leftMargin = dp(8);
-        bar.addView(refresh, rp);
+        btns.addView(refresh, rp);
         Button more = button("更多", false, this::showMore);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, dp(46));
         mp.leftMargin = dp(8);
-        bar.addView(more, mp);
+        btns.addView(more, mp);
+        btnScroll.addView(btns);
+        bar.addView(btnScroll, new LinearLayout.LayoutParams(0, dp(50), 1f));
         page.addView(bar);
 
         TextView sub = text("手机号 " + maskPhone(phone), 13, GRAY);
@@ -362,6 +385,18 @@ final class PangGuaiPage {
         notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         gap(page, 10);
 
+        android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(activity);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = row();
+        tabs.setPadding(dp(16), 0, dp(16), 0);
+        pgTabViews.clear();
+        for (int i = 0; i < PG_TABS.length; i++) {
+            pgTabViews.add(pgTab(tabs, PG_TABS[i], i == pgTab, i));
+        }
+        tabScroll.addView(tabs);
+        page.addView(tabScroll);
+        gap(page, 8);
+
         ScrollView scroll = new ScrollView(activity);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout body = column();
@@ -374,6 +409,28 @@ final class PangGuaiPage {
         renderDevices();
     }
 
+    private View pgTab(LinearLayout parent, String label, boolean active, final int index) {
+        TextView v = text(label, 14, active ? palette.onPrimary : BLUE);
+        v.setSingleLine(true);
+        v.setGravity(Gravity.CENTER);
+        v.setTypeface(null, Typeface.BOLD);
+        v.setPadding(dp(14), dp(9), dp(14), dp(9));
+        v.setBackground(shape(active ? BLUE : palette.primaryContainer, 18));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+        if (parent.getChildCount() > 0) lp.leftMargin = dp(8);
+        parent.addView(v, lp);
+        v.setOnClickListener(x -> {
+            pgTab = index;
+            for (int i = 0; i < pgTabViews.size(); i++) {
+                boolean on = i == pgTab;
+                pgTabViews.get(i).setBackground(shape(on ? BLUE : palette.primaryContainer, 18));
+                ((TextView) pgTabViews.get(i)).setTextColor(on ? palette.onPrimary : BLUE);
+            }
+            renderDevices();
+        });
+        return v;
+    }
+
     private View emptyCard() {
         LinearLayout box = column();
         box.setGravity(Gravity.CENTER);
@@ -384,7 +441,7 @@ final class PangGuaiPage {
         t.setGravity(Gravity.CENTER);
         box.addView(t);
         gap(box, 8);
-        TextView s = text("点击「扫一扫」添加饮水设备\n或点「刷新」读取最近使用的设备", 13, GRAY);
+        TextView s = text("点击「扫一扫」添加设备，或点「刷新」读取历史设备\n长按设备卡片可改名称、类型、置顶或删除", 13, GRAY);
         s.setGravity(Gravity.CENTER);
         box.addView(s);
         return box;
@@ -395,13 +452,42 @@ final class PangGuaiPage {
         setText(balanceLabel, balance);
         setText(notice, message);
         notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
-        emptyView.setVisibility(devices.isEmpty() ? View.VISIBLE : View.GONE);
+        int filter = PG_TAB_DTYPE[pgTab];
+        List<PangGuaiApi.Device> shown = new ArrayList<>();
+        for (PangGuaiApi.Device d : devices) {
+            if (filter < 0 || d.dtype == filter) shown.add(d);
+        }
+        // 置顶优先
+        for (int i = 0; i < shown.size(); i++) {
+            for (int j = i + 1; j < shown.size(); j++) {
+                if (shown.get(j).pinned && !shown.get(i).pinned) {
+                    PangGuaiApi.Device tmp = shown.get(i);
+                    shown.set(i, shown.get(j));
+                    shown.set(j, tmp);
+                }
+            }
+        }
+        emptyView.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
         deviceList.removeAllViews();
-        for (PangGuaiApi.Device d : devices) deviceList.addView(deviceCard(d));
+        for (PangGuaiApi.Device d : shown) deviceList.addView(deviceCard(d));
     }
 
     private void setText(TextView v, String s) {
         if (!v.getText().toString().equals(s)) v.setText(s);
+    }
+
+    private String typeLabel(int dtype) {
+        if (dtype == 6) return "淋浴";
+        if (dtype == 10) return "洗烘";
+        if (dtype == 20) return "吹风";
+        return "饮水";
+    }
+
+    private String actionLabel(int dtype) {
+        if (dtype == 6) return "开始淋浴";
+        if (dtype == 10) return "开始洗烘";
+        if (dtype == 20) return "开始吹风";
+        return "开始接水";
     }
 
     private View deviceCard(final PangGuaiApi.Device d) {
@@ -412,16 +498,74 @@ final class PangGuaiPage {
         name.setTypeface(null, Typeface.BOLD);
         card.addView(name);
         gap(card, 6);
-        TextView sub = text("编号 " + d.goodsId, 12, GRAY);
+        TextView sub = text(typeLabel(d.dtype) + " · 编号 " + d.goodsId + (d.pinned ? " · 置顶" : ""), 12, GRAY);
         card.addView(sub);
         gap(card, 12);
-        Button start = button("开始接水", true, v -> startWater(d));
+        Button start = button(actionLabel(d.dtype), true, v -> startWater(d));
         start.setEnabled(!busy);
         card.addView(start, new LinearLayout.LayoutParams(-1, dp(44)));
+        card.setOnLongClickListener(v -> { showDeviceMenu(d); return true; });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(10);
         card.setLayoutParams(lp);
         return card;
+    }
+
+    private void showDeviceMenu(final PangGuaiApi.Device d) {
+        String[] opts = {"修改名称", d.pinned ? "取消置顶" : "置顶", "设置设备类型", "删除设备"};
+        new AlertDialog.Builder(activity).setTitle(d.name)
+                .setItems(opts, (a, n) -> {
+                    if (n == 0) renameDevice(d);
+                    else if (n == 1) { d.pinned = !d.pinned; saveDevices(); renderDevices(); }
+                    else if (n == 2) chooseType(d);
+                    else removeDevice(d);
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void saveDevices() { store.pgDevices(phone, devices); }
+
+    private void renameDevice(final PangGuaiApi.Device d) {
+        EditText input = new EditText(activity);
+        input.setText(d.name);
+        input.setSingleLine(true);
+        new AlertDialog.Builder(activity).setTitle("设备名称").setView(input)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (a, w) -> {
+                    String v = input.getText().toString().trim();
+                    if (!v.isEmpty()) {
+                        // Device.name 是 final，重建对象保留类型与置顶
+                        replaceDevice(d, new PangGuaiApi.Device(d.goodsId, v, d.dtype));
+                    }
+                }).show();
+    }
+
+    private void chooseType(final PangGuaiApi.Device d) {
+        final String[] labels = {"洗烘", "饮水", "淋浴", "吹风", "其它"};
+        final int[] vals = {10, 8, 6, 20, 0};
+        int cur = 1;
+        for (int i = 0; i < vals.length; i++) if (vals[i] == d.dtype) cur = i;
+        new AlertDialog.Builder(activity).setTitle("设备类型")
+                .setSingleChoiceItems(labels, cur, (a, which) -> {
+                    d.dtype = vals[which];
+                    saveDevices();
+                    renderDevices();
+                    a.dismiss();
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void removeDevice(final PangGuaiApi.Device d) {
+        new AlertDialog.Builder(activity).setTitle("删除 " + d.name + "？")
+                .setMessage("仅删除本机快捷入口，不影响账号设备。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (a, w) -> { devices.remove(d); saveDevices(); renderDevices(); }).show();
+    }
+
+    private void replaceDevice(PangGuaiApi.Device old, PangGuaiApi.Device next) {
+        next.pinned = old.pinned;
+        int i = devices.indexOf(old);
+        if (i >= 0) devices.set(i, next);
+        saveDevices();
+        renderDevices();
     }
 
     private String maskPhone(String p) {
@@ -508,6 +652,23 @@ final class PangGuaiPage {
             if (epoch != generation || loginPage) return;
             @SuppressWarnings("unchecked")
             List<PangGuaiApi.Device> list = (List<PangGuaiApi.Device>) result[0];
+            // 合并本地元数据：名称/类型/置顶/扫码手动添加的设备
+            for (PangGuaiApi.Device old : devices) {
+                PangGuaiApi.Device match = null;
+                for (PangGuaiApi.Device n : list) if (n.goodsId.equals(old.goodsId)) { match = n; break; }
+                if (match != null) {
+                    match.dtype = old.dtype;
+                    match.pinned = old.pinned;
+                    if (!old.name.isEmpty() && !old.name.equals("设备") && !old.name.equals(match.name)) {
+                        int idx = list.indexOf(match);
+                        PangGuaiApi.Device renamed = new PangGuaiApi.Device(match.goodsId, old.name, match.dtype);
+                        renamed.pinned = match.pinned;
+                        if (idx >= 0) list.set(idx, renamed);
+                    }
+                } else {
+                    list.add(old);   // 保留扫码添加、服务端未返回的设备
+                }
+            }
             devices = list;
             balance = (String) result[1];
             store.pgDevices(phone, list);
@@ -562,7 +723,8 @@ final class PangGuaiPage {
             Toast.makeText(activity, "设备已在列表中", Toast.LENGTH_SHORT).show();
             return;
         }
-        PangGuaiApi.Device d = new PangGuaiApi.Device(goodsId, "饮水设备 " + goodsId);
+        int dtype = PG_TAB_DTYPE[pgTab] < 0 ? 8 : PG_TAB_DTYPE[pgTab];
+        PangGuaiApi.Device d = new PangGuaiApi.Device(goodsId, typeLabel(dtype) + "设备 " + goodsId, dtype);
         devices.add(d);
         store.pgDevices(phone, devices);
         renderDevices();

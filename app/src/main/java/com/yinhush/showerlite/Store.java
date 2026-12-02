@@ -159,7 +159,10 @@ final class Store {
             JSONArray a = new JSONArray(prefs.getString("pg_devices." + phone, "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
-                out.add(new PangGuaiApi.Device(o.optString("goodsId"), o.optString("name")));
+                PangGuaiApi.Device d = new PangGuaiApi.Device(
+                        o.optString("goodsId"), o.optString("name"), o.optInt("dtype", 8));
+                d.pinned = o.optBoolean("pinned", false);
+                out.add(d);
             }
         } catch (Exception ignored) {}
         return out;
@@ -168,7 +171,10 @@ final class Store {
     void pgDevices(String phone, List<PangGuaiApi.Device> list) {
         JSONArray a = new JSONArray();
         for (PangGuaiApi.Device d : list) {
-            try { a.put(new JSONObject().put("goodsId", d.goodsId).put("name", d.name)); }
+            try {
+                a.put(new JSONObject().put("goodsId", d.goodsId).put("name", d.name)
+                        .put("dtype", d.dtype).put("pinned", d.pinned));
+            }
             catch (Exception ignored) {}
         }
         prefs.edit().putString("pg_devices." + phone, a.toString()).apply();
