@@ -587,9 +587,14 @@ final class PangGuaiPage {
 
     /** 显示最近一次「最近设备」接口原始返回，便于排查拉不到设备的问题。 */
     private void showDiagnostic() {
-        String raw = PangGuaiApi.lastDevicesRaw;
-        if (raw.isEmpty()) raw = "（尚未请求过设备接口，请先点「刷新」）";
-        if (raw.length() > 1500) raw = raw.substring(0, 1500) + "\n…（已截断）";
+        String dev = PangGuaiApi.lastDevicesRaw.isEmpty()
+                ? "（尚未请求）" : PangGuaiApi.lastDevicesRaw;
+        String sku = PangGuaiApi.lastSkusRaw.isEmpty()
+                ? "（尚未请求）" : PangGuaiApi.lastSkusRaw;
+        if (dev.length() > 1200) dev = dev.substring(0, 1200) + "\n…（已截断）";
+        if (sku.length() > 1200) sku = sku.substring(0, 1200) + "\n…（已截断）";
+        String raw = "【最近设备 latestUsed】\n" + dev
+                + "\n\n【SKU skus】\n" + sku;
         TextView box = new TextView(activity);
         box.setText(raw);
         box.setTextSize(11);
@@ -601,7 +606,7 @@ final class PangGuaiPage {
                 .setView(sv)
                 .setNeutralButton("复制", (a, w) -> {
                     ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("diagnostic", PangGuaiApi.lastDevicesRaw));
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("diagnostic", raw));
                     Toast.makeText(activity, "已复制", Toast.LENGTH_SHORT).show();
                 })
                 .setPositiveButton("关闭", null).show();
@@ -755,15 +760,42 @@ final class PangGuaiPage {
         if (busy) return;
         final String t = token;
         final String method = store.pgPayMethod();
-        new AlertDialog.Builder(activity).setTitle("开始接水")
+        new AlertDialog.Builder(activity).setTitle("开始使用")
                 .setMessage("设备：" + device.name + "\n支付方式：" + ("15".equals(method) ? "支付宝免密" : "通道 " + method))
                 .setNegativeButton("取消", null)
-                .setPositiveButton("开始", (a, w) -> doStart(t, device, method)).show();
+                .setPositiveButton("继续", (a, w) -> fetchSkusAndStart(t, device, method)).show();
     }
 
-    private void doStart(final String t, final PangGuaiApi.Device device, final String method) {
+    /** 先取 SKU（出水口）列表，多个出水口让用户选，再启动。 */
+    private void fetchSkusAndStart(final String t, final PangGuaiApi.Device device, final String method) {
+        if (busy) return;
+        setMessage("正在读取出水口…", false);
+        job(() -> PangGuaiApi.skus(t, device.goodsId), list -> {
+            setMessage("", false);
+            if (list.isEmpty()) {
+                setMessage("未获取到 skuId，可在「更多 → 设备诊断」查看返回", true);
+                return;
+            }
+            if (list.size() == 1) {
+                doStart(t, device, method, list.get(0).skuId, list.get(0).name);
+            } else {
+                String[] names = new String[list.size()];
+                for (int i = 0; i < list.size(); i++) {
+                    names[i] = list.get(i).name + "（" + list.get(i).skuId + "）";
+                }
+                new AlertDialog.Builder(activity).setTitle("选择出水口")
+                        .setItems(names, (a, which) -> {
+                            PangGuaiApi.Sku s = list.get(which);
+                            doStart(t, device, method, s.skuId, s.name);
+                        })
+                        .setNegativeButton("取消", null).show();
+            }
+        }, e -> setMessage(safeError(e), true));
+    }
+
+    private void doStart(final String t, final PangGuaiApi.Device device, final String method,
+                         final String skuId, final String skuName) {
         job(() -> {
-            String skuId = PangGuaiApi.skuId(t, device.goodsId);
             String imei = PangGuaiApi.imei(t, device.goodsId);
             try { PangGuaiApi.useIntegral(t); } catch (Exception ignored) {}
             PangGuaiApi.addPayChannel(t, method);

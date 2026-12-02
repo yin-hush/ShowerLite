@@ -31,8 +31,9 @@ final class PangGuaiApi {
             + "{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-7\"},"
             + "{\"assetId\":\"0\",\"oldPromotionId\":\"0\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"8\"}]";
 
-    /** 最近一次设备列表原始响应，供 App 内诊断展示。 */
+    /** 最近一次原始响应，供 App 内诊断展示。 */
     static String lastDevicesRaw = "";
+    static String lastSkusRaw = "";
 
     static final class Result {
         final int code;
@@ -209,20 +210,49 @@ final class PangGuaiApi {
         return false;
     }
 
-    static String skuId(String token, String goodsId) throws Exception {
+    /** 出水口/SKU：一个设备可能有多个出水口。 */
+    static final class Sku {
+        final String skuId;
+        final String name;
+        Sku(String id, String name) { this.skuId = id; this.name = name; }
+    }
+
+    /** 获取设备全部 SKU（data 是数组：data[0].skuId）。 */
+    static List<Sku> skus(String token, String goodsId) throws Exception {
         Result r = request("goods/normal/skus", f("goodsId", goodsId, "token", token), token, false);
+        lastSkusRaw = r.raw;
         if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "获取SKU失败" : r.msg);
-        JSONObject d = r.data();
-        JSONArray a = d == null ? null : d.optJSONArray("data");
-        if (a != null && a.length() > 0) {
-            String sku = a.getJSONObject(0).optString("skuId", "");
-            if (!sku.isEmpty()) return sku;
+        List<Sku> out = new ArrayList<>();
+        Object raw = r.rawData();
+        JSONArray a = null;
+        if (raw instanceof JSONArray) {
+            a = (JSONArray) raw;
+        } else if (raw instanceof JSONObject) {
+            JSONObject d = (JSONObject) raw;
+            a = d.optJSONArray("data");
+            if (a == null) a = d.optJSONArray("skus");
         }
-        if (d != null) {
-            JSONArray arr = d.optJSONArray("skus");
-            if (arr != null && arr.length() > 0) return arr.getJSONObject(0).optString("skuId", "");
+        if (a != null) {
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("skuId", "");
+                if (id.isEmpty()) id = o.optString("id", "");
+                if (id.isEmpty()) continue;
+                String nm = o.optString("skuName", "");
+                if (nm.isEmpty()) nm = o.optString("name", "");
+                if (nm.isEmpty()) nm = o.optString("skuTitle", "");
+                if (nm.isEmpty()) nm = "出水口" + (i + 1);
+                out.add(new Sku(id, nm));
+            }
         }
-        throw new Exception("未获取到 skuId");
+        return out;
+    }
+
+    static String skuId(String token, String goodsId) throws Exception {
+        List<Sku> list = skus(token, goodsId);
+        if (list.isEmpty()) throw new Exception("未获取到 skuId");
+        return list.get(0).skuId;
     }
 
     static String imei(String token, String goodsId) throws Exception {
