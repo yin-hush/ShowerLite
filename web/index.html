@@ -275,6 +275,29 @@ function huiLogin(){
   var notice=el('div',{class:'notice'});
   box.appendChild(loginBtn);box.appendChild(notice);
   box.appendChild(el('p',{class:'mini',text:'删除设备只移除本应用快捷入口，不影响账号收藏。'}));
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'mini',text:'短信登录不通？可用 Token 直接登录（业务接口只认 Token）：'}));
+  var tInp=el('input',{placeholder:'粘贴 Token'});
+  var tBtn=el('button',{text:'用 Token 登录',style:'width:100%;margin-top:8px'});
+  box.appendChild(tInp);box.appendChild(tBtn);
+  tBtn.onclick=async function(){
+    if(busy)return;
+    var t=tInp.value.trim();
+    if(!t){toast('请先粘贴 Token');return}
+    busy=true;tBtn.disabled=true;tBtn.textContent='验证中…';
+    try{
+      var j=await ilife('GET','/acc/view-info',undefined,t,null);
+      if(j.code!==0)throw new Error(j.msg||('Token 无效（'+j.code+'）'));
+      var acc=(j.data&&(j.data.account||j.data))||{},un=acc.un||acc.phone||'';
+      save('hui_token',t);if(un)save('hui_phone',un);
+      store.hui={token:t,phone:un,devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:'',dtype:load('hui_dtype',{})};
+      render();
+    }catch(e){
+      toast(e.message||'Token 登录失败');
+      tBtn.disabled=false;tBtn.textContent='用 Token 登录';
+    }
+    busy=false;
+  };
   $('#main').innerHTML='';$('#main').appendChild(box);
 
   function loadCaptcha(){
