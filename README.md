@@ -1,15 +1,19 @@
 # 校园生活 · ShowerLite
 
-慧生活798 + 胖乖生活 的**精简无广告**第三方客户端。底部两个模块独立登录、独立运行：
-- **慧生活**：淋浴/洗烘/吹风/饮水/常用设备、扫一扫
-- **胖乖生活**：饮水、扫一扫、最近设备
-不含积分任务、广告、充值入口。默认支付方式均为支付宝，可在各自「更多 → 支付方式」中修改。
+慧生活798 + 胖乖生活 的**精简无广告**第三方客户端。底部两个模块独立登录、独立运行，互不影响：
+
+| 模块 | 服务方 | 主要功能 |
+| --- | --- | --- |
+| **慧生活** | 慧生活798（i.ilife798.com） | 淋浴 / 洗烘 / 吹风 / 饮水 / 常用设备、扫一扫 |
+| **胖乖生活** | 胖乖生活（userapi.qiekj.com） | 饮水、扫一扫、最近设备 |
+
+不含积分任务、广告和充值入口。两个模块的默认支付方式均为**支付宝免密**，可在各自「更多 → 支付方式」中修改。
 
 > 非官方项目，仅供个人学习交流。请只使用本人有权访问的账号和设备。
 
 ## 免责声明
 
-> **使用范围**：本项目仅限 **XXX**（请替换为实际使用者姓名/账号）本人学习、研究与非商业用途使用，不得对外分发、转售，或用于任何商业场景。
+> **使用范围**：本项目仅限个人学习、研究与非商业用途使用，不得对外分发、转售，或用于任何商业场景。
 
 1. 本项目为非官方第三方实现，与慧生活798、胖乖生活（qiekj）服务提供方、学校及相关运营方**无任何关联**，未获得任何授权或背书。
 2. 本项目仅供学习者交流研究使用，请仅使用本人有权访问的账号与设备，并遵守相关服务协议与当地法律法规。
@@ -18,20 +22,37 @@
 5. 本项目不收集、上传或共享你的账号、手机号、设备编号等个人信息；登录凭证仅加密保存在你自己的设备上。
 6. 请勿将本项目用于绕过官方限制、批量操作或任何违反服务条款的行为。如服务方提出异议，请立即停止使用。
 
-## 功能
+## 功能一览
 
-- 手机号 + 图形验证码 + 短信验证码登录（凭证用 Android Keystore 加密保存在本机）
-- 首页五个页签：**淋浴 / 洗烘 / 吹风 / 饮水 / 常用设备**（全部收藏）
-- 支持扫一扫添加设备（解析官方二维码，必要时经 `/qr/use` 换取设备编号）
-- 一键开始 / 停止设备；洗烘/吹风等有模式的设备启动前可选模式/通道
-- 默认支付宝免密支付，可在「更多 → 支付方式」切换为校园钱包；首选失败自动尝试另一种
-- 状态轮询，自动识别设备结束
-- 手动输入编号、改名、设置设备类型、置顶、删除本地快捷入口
-- 钱包余额显示
-- 崩溃自动记录：若启动异常，下次打开会显示日志弹窗，可一键复制排查（v1.0.1+）
+### 慧生活模块
+
+- 手机号 + 图形验证码 + 短信验证码登录，凭证用 Android Keystore 加密保存在本机
+- 首页五个页签：**淋浴 / 洗烘 / 吹风 / 饮水 / 常用设备**（后者为账号全部收藏设备）
+- 按官方 `dtype` 自动分类：淋浴 6、洗烘 10、吹风 20、直饮水 8、水表 5
+- **扫一扫**添加设备：解析官方二维码，必要时经 `/qr/use` 换取设备编号
+- 一键开始 / 停止；洗烘、吹风等带模式的设备，启动前可选模式 / 通道
+- 支付方式：默认**支付宝免密**（`ptype=21`），可改为校园钱包优先（`ptype=91`）；首选失败自动尝试另一种
+- 状态轮询，自动识别设备结束；钱包余额显示
+- 手动输入编号添加、改名、设置设备类型、置顶、删除本地快捷入口
+
+### 胖乖生活模块
+
+- 手机号 + 短信验证码登录，**登录态与慧生活完全独立**
+- **最近设备**：读取账号最近使用的饮水设备（`categoryCode=5`）
+- **扫一扫**：识别设备二维码，提取 `goodsId` / `skuId` 后添加
+- 一键饮水：查询 SKU → 位置校验 → 积分检查 → 开通后付通道 → 解锁出水 → 轮询状态
+- 支付方式：默认**支付宝免密**（`method=15`），可在「更多 → 支付方式」切换；余额显示
+
+### 通用
+
+- 底部导航切换两个模块，各自独立登录，切换不互相顶号
 - 外观主题：亮色 / 暗色 / 跟随系统，在「更多 → 外观主题」切换；默认柔和浅灰背景，不刺眼
+- 崩溃自动记录：若启动异常，下次打开显示日志弹窗，可一键复制排查（v1.0.1+）
+- 内置检查更新（GitHub Releases）：可在「更多 → 检查更新」中浏览器下载或直接下载安装
 
-## 为什么旧客户端提示「请升级最新版APP」
+## 协议说明
+
+### 慧生活：为什么旧客户端提示「请升级最新版APP」
 
 这句是服务端**伪装文案**，真实含义是 `/acc/login` 缺少客户端签名：
 
@@ -58,21 +79,55 @@ SALT = AbCdEfGhIjKlMnOpQrStUvWxYz12345
 ```
 
 设备接口 `/dev/start`、`/dev/end`、`/ui/app/*` **不需要签名**，只需 `Authorization`。
-启动参数：`/dev/start?did=<id>&upgrade=true&ptype=91&rcp=false&cnt=1&args=`，失败后 `ptype=21` 重试。
+启动参数：`/dev/start?did=<id>&upgrade=true&ptype=21&rcp=false&cnt=1&args=`（默认支付宝），失败后可用 `ptype=91` 重试。
 
-参考来源：
-- [nocookies111/life-798](https://github.com/nocookies111/life-798) issue #32
-- [YechoY/Ncepu-Assistant 协议文档](https://github.com/YechoY/Ncepu-Assistant/blob/main/docs/huish-login-sign.md)
-- [esn-idiotzzz/WaterLite](https://github.com/esn-idiotzzz/WaterLite) 1.3.2（登录签名与支付回退）
-- [NotUNperson/ilife798](https://github.com/NotUNperson/ilife798)（淋浴设备类型 dtype=6、启动流程）
+### 胖乖生活
+
+全部为表单 POST，token 放 header（`token` / `Authorization`），无签名：
+
+```
+POST https://userapi.qiekj.com/<path>
+Content-Type: application/x-www-form-urlencoded;charset=UTF-8
+Version: 1.59.3
+channel: android_app（登录）/ channel（业务）
+User-Agent: okhttp/3.14.9
+timestamp: <毫秒时间戳>
+
+常用接口：
+common/sms/sendCode      发送验证码
+user/reg                 登录，返回 token
+user/balance             余额
+goods/latestUsed         最近设备（categoryCode=5）
+goods/normal/skus        查询 SKU
+goods/normal/details     查询设备 imei
+goods/water/unlock       解锁出水（下单）
+goods/water/sync         查询出水状态
+order/afterPay/creating  创建后付订单
+```
+
+## 参考项目
+
+**慧生活798**
+- [nocookies111/life-798](https://github.com/nocookies111/life-798) — issue #32 指出「请升级」实为签名问题
+- [YechoY/Ncepu-Assistant](https://github.com/YechoY/Ncepu-Assistant/blob/main/docs/huish-login-sign.md) — 登录签名协议文档
+- [esn-idiotzzz/WaterLite](https://github.com/esn-idiotzzz/WaterLite) v1.3.2 — 登录签名与支付回退
+- [NotUNperson/ilife798](https://github.com/NotUNperson/ilife798) — 设备类型 dtype 与启动流程
+- [tunecc/drink_798](https://github.com/tunecc/drink_798) — 早期直连客户端
+
+**胖乖生活**
+- [3ryng1um/qiekj](https://github.com/3ryng1um/qiekj) — Python 版完整饮水下单流程
+- [wzs0512/qiekj-android](https://github.com/wzs0512/qiekj-android) — Android 版接口与请求头
+
+协议实现参考 GPL-3.0 项目 NcepuJw / WaterLite 与 MIT 项目 life-798 / ilife798。
 
 ## 构建
 
 无需本机 Android 环境，推送到 GitHub 后由 Actions 自动构建：
 
 ```bash
-python _local/push.py
-# 等 Actions 完成后下载 app-release.apk
+python _local/push.py "说明"
+python _local/build.py <commit-sha>     # 等待构建并下载 APK 到项目根目录
+python _local/release.py vX.Y.Z         # 发布到 Releases
 ```
 
 本地构建（需 JDK 17 + Android SDK 35）：
@@ -82,6 +137,13 @@ python _local/push.py
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-## 许可
+## 版本记录
 
-协议实现参考 GPL-3.0 项目 NcepuJw / WaterLite 与 MIT 项目 life-798 / ilife798。
+| 版本 | 内容 |
+| --- | --- |
+| v1.0.0 | 慧生活淋浴 + 常用设备，修登录签名，无广告 |
+| v1.0.1 | 修 Android 14+ 广播注册导致的启动闪退，加崩溃日志 |
+| v1.1.0 | 加扫一扫；设备类型扩展到淋浴 / 洗烘 / 吹风 / 饮水 / 常用设备 |
+| v1.2.0 | 加胖乖生活模块与底部导航；两模块默认支付方式改为支付宝且可配置；主题与界面微调 |
+
+> 每次发布新版本时，请同步更新本 README 的版本记录与功能说明。
