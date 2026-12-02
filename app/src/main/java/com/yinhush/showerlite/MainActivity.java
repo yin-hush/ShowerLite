@@ -590,11 +590,18 @@ public class MainActivity extends Activity {
     private void deviceMenu(Device d) {
         new AlertDialog.Builder(this)
                 .setTitle(d.name)
-                .setItems(new String[]{"修改名称", d.pinned ? "取消置顶" : "置顶", "删除设备", "复制编号"},
+                .setItems(new String[]{"修改名称", d.pinned ? "取消置顶" : "置顶",
+                                d.isShower() ? "取消淋浴标记" : "标记为淋浴", "删除设备", "复制编号"},
                         (a, n) -> {
                             if (n == 0) rename(d);
                             else if (n == 1) { d.pinned = !d.pinned; save(); renderDevices(); }
-                            else if (n == 2) remove(d);
+                            else if (n == 2) {
+                                d.dtype = d.isShower() ? 0 : 6;
+                                save();
+                                renderDevices();
+                                Toast.makeText(this, d.isShower() ? "已标记为淋浴设备" : "已取消标记", Toast.LENGTH_SHORT).show();
+                            }
+                            else if (n == 3) remove(d);
                             else {
                                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                                 cm.setPrimaryClip(ClipData.newPlainText("设备编号", d.id));
@@ -740,7 +747,7 @@ public class MainActivity extends Activity {
                         if (!exists) {
                             Device d = new Device(id, o.optString("name", ""));
                             JSONObject bm = o.optJSONObject("bm");
-                            d.dtype = bm == null ? 0 : bm.optInt("dtype", 0);
+                            d.dtype = bm == null ? o.optInt("dtype", 0) : bm.optInt("dtype", o.optInt("dtype", 0));
                             cached.add(d);
                         }
                     }
@@ -805,7 +812,7 @@ public class MainActivity extends Activity {
                 if (old.id.equals(n.id)) {
                     n.pinned = old.pinned;
                     if (!old.name.isEmpty()) n.name = old.name;
-                    if (n.dtype == 0) n.dtype = old.dtype;
+                    if (n.dtype == 0 || old.dtype == 6) n.dtype = old.dtype;
                     break;
                 }
             }
