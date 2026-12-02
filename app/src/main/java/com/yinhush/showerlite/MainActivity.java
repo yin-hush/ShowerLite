@@ -2,9 +2,13 @@ package com.yinhush.showerlite;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -17,6 +21,7 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.widget.PopupMenu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -80,6 +85,8 @@ public class MainActivity extends Activity {
     private TextView tabShowerText, tabAllText;
     private Button refreshButton;
     private AlertDialog addDialog;
+    private DownloadManager downloadManager;
+    private BroadcastReceiver downloadReceiver;
 
     private int dp(float n) { return (int) (getResources().getDisplayMetrics().density * n + .5f); }
 
@@ -150,8 +157,40 @@ public class MainActivity extends Activity {
         }
         devices = store.devices(phone);
         wallet = store.wallet(phone);
+        downloadManager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        registerDownloadReceiver();
         if (token.isEmpty() || store.reauth()) showLogin();
         else showHome();
+    }
+
+    private void registerDownloadReceiver() {
+        downloadReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id < 0 || downloadManager == null) return;
+                DownloadManager.Query q = new DownloadManager.Query();
+                q.setFilterById(id);
+                android.database.Cursor cursor = downloadManager.query(q);
+                if (cursor == null) return;
+                try {
+                    if (!cursor.moveToFirst()) return;
+                    int status = cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_STATUS));
+                    if (status != DownloadManager.STATUS_SUCCESSFUL) return;
+                    Uri uri = downloadManager.getUriForDownloadedFile(id);
+                    if (uri == null) return;
+                    Intent install = new Intent(Intent.ACTION_VIEW);
+                    install.setDataAndType(uri, "application/vnd.android.package-archive");
+                    install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        startActivity(install);
+                    } catch (Exception ignored) {}
+                } finally {
+                    cursor.close();
+                }
+            }
+        };
+        registerReceiver(downloadReceiver, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
     }
 
     @Override
@@ -176,6 +215,12 @@ public class MainActivity extends Activity {
         worker.shutdownNow();
         handler.removeCallbacksAndMessages(null);
         if (addDialog != null && addDialog.isShowing()) addDialog.dismiss();
+        if (downloadReceiver != null) {
+            try {
+                unregisterReceiver(downloadReceiver);
+            } catch (Exception ignored) {}
+            downloadReceiver = null;
+        }
         super.onDestroy();
     }
 
@@ -451,6 +496,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, dp(46));
         ap.leftMargin = dp(8);
         bar.addView(add, ap);
+        Button more = button("更多", false, this::showMoreMenu);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, dp(46));
+        mp.leftMargin = dp(8);
+        bar.addView(more, mp);
         page.addView(bar);
 
         accountLabel = text("", 13, GRAY);
@@ -485,6 +534,93 @@ public class MainActivity extends Activity {
 
         renderDevices();
         updateRefreshButton();
+    }
+
+    private void showMoreMenu(View anchor) {
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add("检查更新");
+        popup.getMenu().add("关于");
+        popup.getMenu().add("退出登录");
+        popup.setOnMenuItemClickListener(item -> {
+            String title = item.getTitle().toString();
+            if (title.equals("检查更新")) checkUpdate();
+            else if (title.equals("关于")) showAbout();
+            else logout();
+            return true;
+        });
+        popup.show();
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.0.0";
+        }
+    }
+
+    private void showAbout() {
+        new AlertDialog.Builder(this)
+                .setTitle("淋浴助手 " + versionName())
+                .setMessage("慧生活798 精简无广告客户端，仅保留淋浴与常用设备。\n\n"
+                        + "非官方项目，凭证加密保存在本机。删除设备只影响本应用快捷入口。\n\n"
+                        + "协议参考 life-798 / WaterLite / ilife798 等开源项目。")
+                .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    private void logout() {
+        new AlertDialog.Builder(this).setTitle("退出登录？")
+                .setMessage("已添加的设备会保留在本机。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("退出", (a, w) -> {
+                    generation++;
+                    store.logout();
+                    token = "";
+                    message = "";
+                    showLogin();
+                }).show();
+    }
+
+    private void checkUpdate() {
+        if (busy) return;
+        setMessage("正在检查更新…", false);
+        job(() -> UpdateManager.check(), info -> {
+            if (!info.ok()) {
+                new AlertDialog.Builder(this).setTitle("检查更新失败")
+                        .setMessage(info.error + "\n\n请检查网络，必要时使用代理后重试。")
+                        .setPositiveButton("知道了", null).show();
+                setMessage("", false);
+                return;
+            }
+            String current = versionName();
+            if (!UpdateManager.newer(info.tag, current)) {
+                new AlertDialog.Builder(this).setTitle("已是最新版本")
+                        .setMessage("当前版本 " + current + "，已是最新。")
+                        .setPositiveButton("知道了", null).show();
+                setMessage("", false);
+                return;
+            }
+            new AlertDialog.Builder(this).setTitle("发现新版本")
+                    .setMessage("当前版本：" + current + "\n最新版本：" + info.tag
+                            + "\n\n下载后会自动提示安装，签名不变可直接覆盖。")
+                    .setNegativeButton("浏览器下载", (a, w) -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.page)));
+                        } catch (Exception ignored) {}
+                    })
+                    .setPositiveButton("直接下载安装", (a, w) -> {
+                        try {
+                            String name = "ShowerLite-" + info.tag + ".apk";
+                            UpdateManager.download(this, info.url, name);
+                            Toast.makeText(this, "已开始下载，完成后将提示安装", Toast.LENGTH_LONG).show();
+                        } catch (Exception e) {
+                            Toast.makeText(this, "启动下载失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .show();
+            setMessage("", false);
+        }, e -> setMessage("检查更新失败：" + safeError(e), true));
     }
 
     private View tab(LinearLayout parent, String label, boolean active) {
