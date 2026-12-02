@@ -1,5 +1,5 @@
 /* 校园生活 - Service Worker：缓存应用外壳，断网可启动；页面始终优先网络，保证更新即时生效 */
-var CACHE = 'campus-life-v3';
+var CACHE = 'campus-life-v4';
 var SHELL = [
   './',
   './index.html',

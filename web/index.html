@@ -96,7 +96,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.0.0';
+var VERSION='1.3.9';
 var module=0;
 var store={};
 var busy=false;
@@ -409,6 +409,9 @@ function huiHome(){
       var c=el('div',{class:'card'});
       c.appendChild(el('div',{text:d.name||('设备 '+d.id),style:'font-weight:700;font-size:16px;margin-bottom:6px'}));
       c.appendChild(el('div',{class:'muted',text:typeName(d.dtype)+' · 编号 '+d.id}));
+      // 状态随轮询更新：99=空闲，其它=使用中（与安卓端一致）
+      var stTxt=d.status===undefined||d.status===null?'检测中…':(d.running?'使用中':'空闲');
+      c.appendChild(el('div',{class:'muted',text:'状态：'+stTxt,style:'margin-top:2px;color:'+(d.running?'#e2231a':'')}));
       c.appendChild(el('div',{class:'space'}));
       c.appendChild(el('button',{class:'primary',text:d.running?'停止':'开始'+typeName(d.dtype),style:'width:100%',onclick:function(){huiControl(d,!d.running)}}));
       list.appendChild(c);
@@ -417,6 +420,44 @@ function huiHome(){
   function typeName(t){t=Number(t||0);return t===6?'淋浴':t===10?'洗烘':t===20?'吹风':t===8?'饮水':'设备'}
   window._huiRenderList=renderList;
   window._huiNotice=notice;
+
+  // ===== 设备状态轮询（3 秒）：外部关闭设备后本页能同步，避免状态卡死 =====
+  var statusTimer=null,polling=false;
+  async function pollStatus(){
+    if(polling||busy)return;
+    var t=store.hui.token;if(!t||!store.hui.devices.length)return;
+    polling=true;
+    var changed=false,expired=false;
+    for(var i=0;i<store.hui.devices.length;i++){
+      var d=store.hui.devices[i];
+      try{
+        var j=await ilife('GET','/ui/app/dev/status?did='+encodeURIComponent(d.id)+'&more=false&promo=false',undefined,t);
+        if(j.code===-99){expired=true;break}
+        if(j.code!==0)continue;
+        var dev=j.data&&j.data.device,g=dev&&dev.gene;
+        if(!g||typeof g.status!=='number')continue;
+        d.status=g.status;
+        var run=g.status!==99;
+        if(run!==!!d.running){d.running=run;changed=true}
+      }catch(e){}
+    }
+    polling=false;
+    if(expired){
+      drop('hui_token');store.hui.token='';toast('登录已失效，请重新粘贴 Token');render();return;
+    }
+    if(changed){save('hui_devices',store.hui.devices);renderList()}
+  }
+  function startPoll(){
+    if(statusTimer)clearInterval(statusTimer);
+    statusTimer=setInterval(function(){
+      // 页面已切走时自动停止，避免后台空转
+      if(!document.body.contains(list)){clearInterval(statusTimer);statusTimer=null;return}
+      pollStatus();
+    },3000);
+    pollStatus();
+  }
+  startPoll();
+  window._huiPoll=pollStatus;
 }
 
 function huiRefresh(){
@@ -474,15 +515,17 @@ async function huiControl(d,start){
       var r=await ilife('GET','/dev/start?did='+encodeURIComponent(d.id)+'&upgrade=true&ptype='+mode+'&rcp=false&cnt=1&args=',undefined,t);
       if(r.code!==0&&mode===21){r=await ilife('GET','/dev/start?did='+encodeURIComponent(d.id)+'&upgrade=true&ptype=91&rcp=false&cnt=1&args=',undefined,t)}
       if(r.code!==0)throw new Error(r.msg||('启动失败（'+r.code+'）'));
-      d.running=true;
+      d.running=true;d.status=20;
     }else{
       var r2=await ilife('GET','/dev/end?did='+encodeURIComponent(d.id)+'&rcp=false',undefined,t);
       if(r2.code!==0)throw new Error(r2.msg||'结束失败');
-      d.running=false;
+      d.running=false;d.status=99;
     }
     save('hui_devices',store.hui.devices);
     if(window._huiRenderList)window._huiRenderList();
     if(window._huiNotice)window._huiNotice.textContent=start?'已开启':'已结束';
+    // 立即向服务端确认一次真实状态（刚启停时状态可能延迟同步）
+    setTimeout(function(){if(window._huiPoll)window._huiPoll()},1500);
   }catch(e){if(window._huiNotice)window._huiNotice.textContent=e.message||'操作失败';toast(e.message||'操作失败')}
   busy=false;
 }
@@ -880,8 +923,16 @@ function settingsPage(){
       el('button',{class:'opt',text:(cur==='auto'?'✓ ':'')+'跟随系统',onclick:function(){setTheme('auto');$('#modal').classList.remove('show')}})
     ]),[{t:'取消'}]);
   }));
-  box.appendChild(item('检查更新','当前版本 '+VERSION,checkUpdate));
+  box.appendChild(item('检查更新','网页版自动刷新到最新；安卓版到 GitHub 获取',checkUpdate));
   box.appendChild(item('关于','版本说明与免责声明',showAbout));
+  var note=el('div',{class:'card'});
+  note.appendChild(el('div',{text:'使用说明',style:'font-weight:700'}));
+  ['· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。',
+   '· 复制的登录信息（Token）切勿发给他人；本工具只在本地浏览器保存信息，泄露后果自负。'
+  ].forEach(function(t){
+    note.appendChild(el('div',{class:'muted',text:t,style:'margin-top:8px;line-height:1.6'}));
+  });
+  box.appendChild(note);
   $('#main').innerHTML='';$('#main').appendChild(box);
 }
 function themeName(){var t=load('theme','light');return t==='dark'?'暗色':t==='auto'?'跟随系统':'亮色'}
@@ -898,17 +949,29 @@ async function checkUpdate(){
     var r=await fetch(API,{headers:{'Accept':'application/vnd.github+json'}});
     if(!r.ok)throw new Error('HTTP '+r.status);
     var j=await r.json();
-    var tag=j.tag_name||'';
-    var nums=function(s){return(s||'').replace(/^v/i,'').split(/[.\-]/).map(function(x){return parseInt(x)||0})};
-    var a=nums(tag),b=nums(VERSION),n=Math.max(a.length,b.length),newer=false;
-    for(var i=0;i<n;i++){var x=a[i]||0,y=b[i]||0;if(x!==y){newer=x>y;break}}
-    if(!newer){dialog('已是最新版本','当前版本 '+VERSION+'，已是最新。',[{t:'知道了'}]);return}
-    var page='https://github.com/yin-hush/ShowerLite/releases/latest';
-    dialog('发现新版本','当前版本：'+VERSION+'\n最新版本：'+tag+'\n\n网页版请到 GitHub 仓库获取最新文件。',[
-      {t:'取消'},{t:'打开发布页',primary:true,fn:function(){window.open(page,'_blank')}}]);
+    var tag=j.tag_name||'（未知）';
+    // 网页版没有安装包：直接刷新页面取最新文件（SW 已改为网络优先），
+    // 记个标记，刷新后弹提示，同时告知安卓版最新版本。
+    try{
+      if(navigator.serviceWorker){
+        var regs=await navigator.serviceWorker.getRegistrations();
+        for(var i=0;i<regs.length;i++)regs[i].update();
+      }
+    }catch(e){}
+    sessionStorage.setItem('campus_upd_tag',tag);
+    setTimeout(function(){location.reload()},600);
   }catch(e){
     dialog('检查更新失败',(e.message||'网络错误')+'\n\n无法连接 GitHub，请检查网络；国内网络可能需要开启代理（VPN）后重试。',[{t:'知道了'}]);
   }
+}
+function showUpdateResult(){
+  var tag=sessionStorage.getItem('campus_upd_tag');
+  if(!tag)return;
+  sessionStorage.removeItem('campus_upd_tag');
+  setTimeout(function(){
+    dialog('网页版已是最新','网页版已刷新保存为最新版本。\n\n安卓版最新：'+tag+'\n如需安卓安装包，请到 GitHub 仓库获取最新文件。',[
+      {t:'知道了'},{t:'打开发布页',primary:true,fn:function(){window.open('https://github.com/yin-hush/ShowerLite/releases/latest','_blank')}}]);
+  },400);
 }
 function showAbout(){
   var msg='校园生活：慧生活798 + 胖乖生活 双模块精简无广告客户端。\n\n'
@@ -932,6 +995,7 @@ function render(){
 document.querySelectorAll('.navbtn').forEach(function(b){b.onclick=function(){module=Number(b.dataset.m);render()}});
 $('#modal').addEventListener('click',function(e){if(e.target===this)this.classList.remove('show')});
 applyTheme();
+showUpdateResult();
 VERSION=(document.querySelector('meta[name=apple-mobile-web-app-title]')||{}).content?VERSION:VERSION;
 $('#ver').textContent='v'+VERSION;
 render();
