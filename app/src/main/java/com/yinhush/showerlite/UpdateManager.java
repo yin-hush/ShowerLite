@@ -104,11 +104,11 @@ final class UpdateManager {
         req.setTitle("校园生活更新");
         req.setDescription(name);
         req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+        // 文件名追加时间戳：DownloadManager 遇到同名文件不覆盖、会另存副本，
+        // 导致用户从通知栏装到上一次下载的旧包（曾发生 1.3.8 装成 1.3.7）。
+        String unique = name.replaceAll("(?i)\\.apk$", "") + "-" + System.currentTimeMillis() + ".apk";
+        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, unique);
         req.setMimeType("application/vnd.android.package-archive");
-        // 允许覆盖同名旧文件：避免修复重传后 DownloadManager 另存 "-1" 副本、
-        // 用户从通知栏装到旧文件的问题
-        req.allowOverwrite(true);
         return dm.enqueue(req);
     }
 }
