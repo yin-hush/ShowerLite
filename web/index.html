@@ -7,6 +7,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="校园生活">
 <meta name="theme-color" content="#1976D2">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>校园生活</title>
 <style>
 :root{
@@ -313,29 +315,38 @@ function huiLogin(){
     if(!/^\d{4,8}$/.test(c)){toast('请填写短信验证码');return}
     busy=true;loginBtn.disabled=true;loginBtn.textContent='登录中…';notice.textContent='';
     try{
-      // 服务端按客户端身份验签。浏览器无法伪造 UA，故逐一尝试已知可用的两套身份：
-      // ① iOS 身份（研究项目用真实验证码验证过）；② Android 身份（App 在用）。
+      // 服务端按客户端身份验签，浏览器不能改 UA，逐一尝试已验证/在用的组合。
       var plans=[
-        {name:'ios', salt:SALT_IOS, identity:'ios'},
-        {name:'android', salt:SALT, identity:null}
+        {n:'iOS身份+iOS盐', salt:SALT_IOS, identity:'ios'},
+        {n:'安卓身份+安卓盐', salt:SALT, identity:null},
+        {n:'iOS盐+安卓头', salt:SALT_IOS, identity:null},
+        {n:'安卓盐+iOS头', salt:SALT, identity:'ios'}
       ];
-      var j=null,lastMsg='';
+      var j=null,lastMsg='',diag=[];
       for(var pi=0;pi<plans.length;pi++){
         var pl=plans[pi];
         var sign=hexMd5('authCode='+c+'&un='+p+pl.salt);
         j=await ilife('POST','/acc/login?sign='+sign,{un:p,authCode:c},'',pl.identity);
+        diag.push(pl.n+' → code='+j.code+' msg='+(j.msg||'')+'\n  sign='+sign);
         if(j.code===0)break;
         lastMsg=j.msg||'登录失败（'+j.code+'）';
-        // 验证码类错误说明请求本身已到服务端、无需再换身份
-        if(/验证码|升级|频繁|次数/.test(lastMsg))break;
+        // 仅当验证码本身错误时才停止（换身份无意义），其它错误继续尝试
+        if(/短信验证码错误|验证码不正确|验证码错误/.test(lastMsg))break;
       }
+      window.__loginDiag='【浏览器UA】'+navigator.userAgent+'\n\n【各身份尝试】\n'+diag.join('\n');
       if(!j||j.code!==0)throw new Error(lastMsg||'登录失败');
       var al=(j.data&&j.data.al)||{},t=al.token||'';
       if(!t)throw new Error('登录返回异常，请重试');
       save('hui_token',t);save('hui_phone',p);
       store.hui={token:t,phone:p,devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:'',dtype:load('hui_dtype',{})};
       render();
-    }catch(e){notice.textContent=e.message||'登录失败';loginBtn.disabled=false;loginBtn.textContent='登录'}
+    }catch(e){
+      notice.textContent=(e.message||'登录失败')+'　';
+      var dlink=el('a',{text:'查看诊断',href:'javascript:void(0)'});
+      dlink.onclick=function(){dialog('登录诊断',window.__loginDiag||'无诊断信息')};
+      notice.appendChild(dlink);
+      loginBtn.disabled=false;loginBtn.textContent='登录';
+    }
     busy=false;
   };
   loadCaptcha();tick();
@@ -884,6 +895,10 @@ applyTheme();
 VERSION=(document.querySelector('meta[name=apple-mobile-web-app-title]')||{}).content?VERSION:VERSION;
 $('#ver').textContent='v'+VERSION;
 render();
+// 注册 Service Worker（仅 https 或 localhost 生效，file:// 下自动跳过）
+if('serviceWorker' in navigator && location.protocol==='https:'){
+  navigator.serviceWorker.register('./sw.js').catch(function(){});
+}
 </script>
 </body>
 </html>
