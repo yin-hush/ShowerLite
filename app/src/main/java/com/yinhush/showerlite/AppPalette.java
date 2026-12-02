@@ -18,27 +18,29 @@ public final class AppPalette {
     private AppPalette(boolean dark) {
         this.dark = dark;
         if (dark) {
-            background = 0xFF12151A;
+            // 暗色：蓝黑底 + 雾蓝主色，保持低亮度、护眼
+            background = 0xFF14181E;
             surface = 0xFF1E242C;
-            text = 0xFFE8EAED;
-            textSecondary = 0xFF9AA0A6;
-            primary = 0xFF64B5F6;
+            text = 0xFFE9E6DF;
+            textSecondary = 0xFF97A1B2;
+            primary = 0xFF8FB3E0;
             onPrimary = 0xFF0F1419;
-            primaryContainer = 0xFF1B3B5C;
-            onPrimaryContainer = 0xFFBBDEFB;
-            outline = 0xFF3A424D;
-            statusBar = 0xFF0F1419;
+            primaryContainer = 0xFF263140;
+            onPrimaryContainer = 0xFFC6D8EE;
+            outline = 0xFF313B47;
+            statusBar = 0xFF14181E;
         } else {
-            background = 0xFFE9EDF2;
-            surface = 0xFFF8FAFC;
-            text = 0xFF1A1C1E;
-            textSecondary = 0xFF667085;
-            primary = 0xFF1976D2;
+            // 亮色：米白底 + 云雾蓝点缀（取自用户参考图）
+            background = 0xFFF7F3EA;
+            surface = 0xFFFFFDF8;
+            text = 0xFF2B3038;
+            textSecondary = 0xFF7C8698;
+            primary = 0xFF5B80B0;
             onPrimary = 0xFFFFFFFF;
-            primaryContainer = 0xFFDCE9F9;
-            onPrimaryContainer = 0xFF0D47A1;
-            outline = 0xFFD3DBE4;
-            statusBar = 0xFF1976D2;
+            primaryContainer = 0xFFDEE8F4;
+            onPrimaryContainer = 0xFF3B5A82;
+            outline = 0xFFE6E0D4;
+            statusBar = 0xFF5B80B0;
         }
     }
 

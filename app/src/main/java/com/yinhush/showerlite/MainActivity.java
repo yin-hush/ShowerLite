@@ -605,6 +605,9 @@ public class MainActivity extends Activity {
         body.addView(notice);
         gap(body, 18);
         body.addView(text("删除设备只移除本应用快捷入口，不影响账号收藏。", 11, GRAY));
+        gap(body, 10);
+        body.addView(button("用凭证（Token）登录", false, v -> showTokenLogin()),
+                new LinearLayout.LayoutParams(-1, dp(46)));
 
         updateCooldown();
         loadCaptcha();
@@ -716,6 +719,48 @@ public class MainActivity extends Activity {
             setMessage(safeError(e), false);
             loadCaptcha();
         });
+    }
+
+    /** 凭证登录：粘贴 Token（CK）直接登录，免短信验证码。 */
+    private void showTokenLogin() {
+        LinearLayout boxForInput = column();
+        boxForInput.setPadding(dp(22), dp(10), dp(22), 0);
+        EditText tokenIn = field("粘贴 Token", InputType.TYPE_CLASS_TEXT);
+        boxForInput.addView(tokenIn);
+        gap(boxForInput, 10);
+        EditText phoneIn = field("手机号（可选，用于本机设备分组）", InputType.TYPE_CLASS_PHONE);
+        boxForInput.addView(phoneIn);
+        new AlertDialog.Builder(this).setTitle("用凭证登录慧生活")
+                .setView(boxForInput)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("登录", (a, w) -> {
+                    final String t = tokenIn.getText().toString().trim();
+                    final String p0 = phoneIn.getText().toString().trim();
+                    if (t.isEmpty()) { setMessage("请先粘贴 Token", false); return; }
+                    if (!p0.isEmpty() && !p0.matches("1[0-9]{10}")) { setMessage("手机号格式不正确", false); return; }
+                    setMessage("正在验证凭证…", false);
+                    job(() -> {
+                        IlifeApi.Result r = api.account(t);
+                        r.require();
+                        String ph = p0;
+                        if (ph.isEmpty()) {
+                            JSONObject d = r.data();
+                            JSONObject acc = d.optJSONObject("account");
+                            ph = d.optString("un", acc == null ? "" : acc.optString("un", ""));
+                        }
+                        store.login(ph, t);
+                        return new String[]{t, ph};
+                    }, arr -> {
+                        generation++;
+                        token = arr[0];
+                        phone = arr[1];
+                        devices = store.devices(phone);
+                        wallet = store.wallet(phone);
+                        message = "";
+                        showHome();
+                        refresh(false);
+                    }, e -> setMessage(safeError(e), false));
+                }).show();
     }
 
     private void doLogin() {

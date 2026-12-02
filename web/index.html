@@ -6,21 +6,22 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="校园生活">
-<meta name="theme-color" content="#1976D2">
+<meta name="theme-color" content="#F7F3EA">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>校园生活</title>
 <style>
 :root{
-  --bg:#E9EDF2; --card:#F8FAFC; --ink:#1A1C1E; --sub:#6B7280;
-  --blue:#1976D2; --onblue:#FFFFFF; --pbc:#DCE9F9; --line:#DDE3EA;
-  --red:#E53935; --green:#2E7D32; --orange:#E65100; --gray:#9E9E9E;
-  --shadow:0 2px 10px rgba(20,40,80,.06);
+  --bg:#F7F3EA; --card:#FFFDF8; --ink:#2B3038; --sub:#7C8698;
+  --blue:#5B80B0; --onblue:#FFFFFF; --pbc:#DEE8F4; --line:#E6E0D4;
+  --red:#C0504D; --green:#4F7A5B; --orange:#B4703F; --gray:#9E9E9E;
+  --shadow:0 2px 10px rgba(80,70,50,.07);
 }
 html[data-theme="dark"]{
-  --bg:#12151A; --card:#1E242C; --ink:#E8EAED; --sub:#9AA4B2;
-  --blue:#7EB6FF; --onblue:#0F1419; --pbc:#1B3B5C; --line:#2A323C;
-  --shadow:0 2px 10px rgba(0,0,0,.3);
+  --bg:#14181E; --card:#1E242C; --ink:#E9E6DF; --sub:#97A1B2;
+  --blue:#8FB3E0; --onblue:#0F1419; --pbc:#263140; --line:#313B47;
+  --red:#E08A86; --green:#8FC49C; --orange:#D9A273;
+  --shadow:0 2px 10px rgba(0,0,0,.32);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--ink);
@@ -96,8 +97,8 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.3.9';
-var module=0;
+var VERSION='1.4.0';
+var module=Number(sessionStorage.getItem('campus_mod')||0);
 var store={};
 var busy=false;
 var lastHash='';
@@ -411,7 +412,7 @@ function huiHome(){
       c.appendChild(el('div',{class:'muted',text:typeName(d.dtype)+' · 编号 '+d.id}));
       // 状态随轮询更新：99=空闲，其它=使用中（与安卓端一致）
       var stTxt=d.status===undefined||d.status===null?'检测中…':(d.running?'使用中':'空闲');
-      c.appendChild(el('div',{class:'muted',text:'状态：'+stTxt,style:'margin-top:2px;color:'+(d.running?'#e2231a':'')}));
+      c.appendChild(el('div',{class:'muted',text:'状态：'+stTxt,style:'margin-top:2px;'+(d.running?'color:var(--red);font-weight:700':'')}));
       c.appendChild(el('div',{class:'space'}));
       c.appendChild(el('button',{class:'primary',text:d.running?'停止':'开始'+typeName(d.dtype),style:'width:100%',onclick:function(){huiControl(d,!d.running)}}));
       list.appendChild(c);
@@ -959,6 +960,8 @@ async function checkUpdate(){
       }
     }catch(e){}
     sessionStorage.setItem('campus_upd_tag',tag);
+    // 记住当前所在模块，刷新后仍停留在设置页（否则会跳回慧生活）
+    try{sessionStorage.setItem('campus_mod',String(module))}catch(e){}
     setTimeout(function(){location.reload()},600);
   }catch(e){
     dialog('检查更新失败',(e.message||'网络错误')+'\n\n无法连接 GitHub，请检查网络；国内网络可能需要开启代理（VPN）后重试。',[{t:'知道了'}]);
@@ -992,7 +995,11 @@ function render(){
     if(!store.pg.token)pgLogin();else pgHome();}
   else settingsPage();
 }
-document.querySelectorAll('.navbtn').forEach(function(b){b.onclick=function(){module=Number(b.dataset.m);render()}});
+document.querySelectorAll('.navbtn').forEach(function(b){b.onclick=function(){
+  module=Number(b.dataset.m);
+  try{sessionStorage.setItem('campus_mod',String(module))}catch(e){}
+  render();
+}});
 $('#modal').addEventListener('click',function(e){if(e.target===this)this.classList.remove('show')});
 applyTheme();
 showUpdateResult();

@@ -253,6 +253,9 @@ final class PangGuaiPage {
 
         loginButton = button("登录", true, v -> doLogin());
         body.addView(loginButton, new LinearLayout.LayoutParams(-1, dp(50)));
+        gap(body, 10);
+        body.addView(button("用凭证（Token）登录", false, v -> showTokenLogin()),
+                new LinearLayout.LayoutParams(-1, dp(46)));
         gap(body, 12);
         notice = text(message, 13, GRAY);
         body.addView(notice);
@@ -309,6 +312,42 @@ final class PangGuaiPage {
             setMessage("短信已发送", false);
             updateCooldown();
         }, e -> setMessage(safeError(e), false));
+    }
+
+    /** 凭证登录：粘贴胖乖 Token 直接登录，免短信验证码。 */
+    private void showTokenLogin() {
+        LinearLayout boxForInput = column();
+        boxForInput.setPadding(dp(22), dp(10), dp(22), 0);
+        EditText tokenIn = field("粘贴 Token", InputType.TYPE_CLASS_TEXT);
+        boxForInput.addView(tokenIn);
+        gap(boxForInput, 10);
+        EditText phoneIn = field("手机号（可选，用于本机设备分组）", InputType.TYPE_CLASS_PHONE);
+        boxForInput.addView(phoneIn);
+        new AlertDialog.Builder(activity).setTitle("用凭证登录胖乖生活")
+                .setView(boxForInput)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("登录", (a, w) -> {
+                    final String t = tokenIn.getText().toString().trim();
+                    final String p0 = phoneIn.getText().toString().trim();
+                    if (t.isEmpty()) { setMessage("请先粘贴 Token", false); return; }
+                    if (!p0.isEmpty() && !p0.matches("1[0-9]{10}")) { setMessage("手机号格式不正确", false); return; }
+                    setMessage("正在验证凭证…", false);
+                    job(() -> {
+                        PangGuaiApi.Result r = PangGuaiApi.balance(t);
+                        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "Token 无效或已失效" : r.msg);
+                        store.pgLogin(p0, t);
+                        return new String[]{t, p0};
+                    }, arr -> {
+                        generation++;
+                        token = arr[0];
+                        phone = arr[1];
+                        devices = store.pgDevices(phone);
+                        balance = store.pgBalance(phone);
+                        message = "";
+                        showHome();
+                        handler.postDelayed(() -> { if (!loginPage) loadDevices(true); }, 300);
+                    }, e -> setMessage(safeError(e), false));
+                }).show();
     }
 
     private void doLogin() {
