@@ -272,17 +272,18 @@ function huiLogin(){
   box.appendChild(el('p',{class:'mini',text:'删除设备只移除本应用快捷入口，不影响账号收藏。'}));
   $('#main').innerHTML='';$('#main').appendChild(box);
 
-  async function loadCaptcha(){
-    key=uid().slice(0,10);captchaReady=false;smsBtn.disabled=true;
-    try{
-      var r=await fetch(ILIFE+'/captcha/?s='+encodeURIComponent(key)+'&r='+Date.now(),
-        {headers:{'VersionCode':'3.1.9','ApplicationType':'1,1','Accept-Language':'zh-Hans-CN;q=1'}});
-      var blob=await r.blob();img.src=URL.createObjectURL(blob);captchaReady=true;
-    }catch(e){img.src=ILIFE+'/captcha/?s='+encodeURIComponent(key)+'&r='+Date.now();captchaReady=true;
-      notice.textContent='验证码若显示不出，请检查网络';}
+  function loadCaptcha(){
+    key=uid().slice(0,10);captchaReady=false;
+    var url=ILIFE+'/captcha/?s='+encodeURIComponent(key)+'&r='+Date.now();
+    // 用 img 直链加载图片（图片标签不受 CORS 读取限制，本地 file:// 下更稳）
+    img.onload=function(){captchaReady=true;tick();};
+    img.onerror=function(){captchaReady=true;tick();notice.textContent='验证码图片加载失败，点击图片重试';};
+    img.src=url;
+    tick();  // 立即刷新一次，避免按钮卡在初始灰态
   }
   smsBtn.onclick=async function(){
-    if(busy||!captchaReady)return;
+    if(busy)return;
+    if(!captchaReady){notice.textContent='验证码图片加载中，点击图片可更换';loadCaptcha();return}
     var p=phone.value.trim(),c=gcode.value.trim();
     if(!/^1\d{10}$/.test(p)){toast('请输入正确的手机号');return}
     if(!c){toast('请填写图形验证码');return}
@@ -299,7 +300,7 @@ function huiLogin(){
   function tick(){
     var left=Math.max(0,Math.ceil((load('hui_sms_deadline',0)-Date.now())/1000));
     smsBtn.textContent=left>0?(left+'秒后重发'):'获取验证码';
-    smsBtn.disabled=busy||!captchaReady||left>0;
+    smsBtn.disabled=busy||left>0;  // 不依赖 captchaReady，避免图片异常时按钮永久灰
     if(left>0)setTimeout(tick,1000);
   }
   loginBtn.onclick=async function(){
