@@ -58,6 +58,8 @@ final class PangGuaiApi {
         final String name;
         int dtype;   // 8=饮水 6=淋浴 10=洗烘 20=吹风 0=其它
         boolean pinned;
+        String status = "";     // 设备状态，如「空闲」「使用中」
+        String location = "";   // 设备位置，如「13、14号楼」
         Device(String id, String name) { this(id, name, 8); }
         Device(String id, String name, int dtype) {
             this.goodsId = id;
@@ -173,6 +175,8 @@ final class PangGuaiApi {
                 if (nm.isEmpty()) nm = o.optString("name", "");
                 if (nm.isEmpty()) nm = "设备";
                 Device dev = new Device(goodsId, nm, detectType(o));
+                dev.status = detectStatus(o);
+                dev.location = detectLocation(o);
                 out.add(dev);
             }
             java.util.Iterator<String> it = o.keys();
@@ -204,6 +208,39 @@ final class PangGuaiApi {
         if (nm.contains("吹风") || nm.contains("吹风机")) return 20;
         if (nm.contains("饮") || nm.contains("水")) return 8;
         return 8;
+    }
+
+    /** 解析设备状态：优先文字状态字段，其次数值 workStatus。 */
+    private static String detectStatus(JSONObject o) {
+        String[] textKeys = {"statusText", "stateText", "workStatusText", "deviceStatusName",
+                "statusName", "machineStatus", "onlineStatus"};
+        for (String k : textKeys) {
+            String v = o.optString(k, "");
+            if (!v.isEmpty()) return v;
+        }
+        // 数值型状态：0/1=空闲 2=使用中 3=离线（常见约定）
+        for (String k : new String[]{"workStatus", "status", "state", "deviceStatus"}) {
+            String v = o.optString(k, "");
+            if (v.isEmpty()) continue;
+            if (v.equals("0") || v.equals("1") || v.equalsIgnoreCase("idle")
+                    || v.equalsIgnoreCase("free") || v.equals("空闲")) return "空闲";
+            if (v.equals("2") || v.equalsIgnoreCase("busy") || v.equalsIgnoreCase("using")
+                    || v.equals("使用中") || v.equals("工作中")) return "使用中";
+            if (v.equals("3") || v.equalsIgnoreCase("offline") || v.equals("离线")) return "离线";
+            return v;   // 其它原样显示
+        }
+        return "";
+    }
+
+    /** 解析设备位置。 */
+    private static String detectLocation(JSONObject o) {
+        String[] keys = {"location", "address", "siteName", "placeName", "position",
+                "deviceAddress", "areaName", "floorName", "orgName"};
+        for (String k : keys) {
+            String v = o.optString(k, "");
+            if (!v.isEmpty()) return v;
+        }
+        return "";
     }
 
     private static boolean hasDevice(List<Device> list, String id) {

@@ -479,6 +479,16 @@ final class PangGuaiPage {
         return "饮水";
     }
 
+    private int statusColor(String status) {
+        if (status.contains("空闲") || status.toLowerCase().contains("idle")
+                || status.toLowerCase().contains("free")) return 0xFF2E7D32;   // 绿
+        if (status.contains("使用") || status.contains("工作") || status.contains("运行")) {
+            return 0xFFE65100;   // 橙
+        }
+        if (status.contains("离线") || status.contains("故障")) return 0xFF9E9E9E;   // 灰
+        return BLUE;
+    }
+
     private String actionLabel(int dtype) {
         if (dtype == 6) return "开始淋浴";
         if (dtype == 10) return "开始洗烘";
@@ -490,11 +500,26 @@ final class PangGuaiPage {
         LinearLayout card = column();
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         card.setBackground(shape(CARD, 16));
+        LinearLayout head = row();
         TextView name = text(d.name, 16, INK);
         name.setTypeface(null, Typeface.BOLD);
-        card.addView(name);
+        head.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!d.status.isEmpty()) {
+            LinearLayout badge = row();
+            badge.setGravity(Gravity.CENTER);
+            TextView dot = text("●", 11, statusColor(d.status));
+            badge.addView(dot);
+            TextView st = text(" " + d.status, 12, statusColor(d.status));
+            badge.addView(st);
+            head.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+        }
+        card.addView(head);
         gap(card, 6);
-        TextView sub = text(typeLabel(d.dtype) + " · 编号 " + d.goodsId + (d.pinned ? " · 置顶" : ""), 12, GRAY);
+        StringBuilder subText = new StringBuilder();
+        if (!d.location.isEmpty()) subText.append(d.location).append("  ·  ");
+        subText.append(typeLabel(d.dtype)).append(" · 编号 ").append(d.goodsId);
+        if (d.pinned) subText.append(" · 置顶");
+        TextView sub = text(subText.toString(), 12, GRAY);
         card.addView(sub);
         gap(card, 12);
         Button start = button(actionLabel(d.dtype), true, v -> startWater(d));
@@ -792,6 +817,48 @@ final class PangGuaiPage {
         }, e -> setMessage(safeError(e), true));
     }
 
+    /** 解锁成功提示（参照官方：蓝色标题 + 操作指引，无结束按钮）。 */
+    private void showUnlockSuccess(PangGuaiApi.Device device, String skuName) {
+        if (loginPage) return;
+        LinearLayout box = column();
+        LinearLayout head = column();
+        head.setGravity(Gravity.CENTER);
+        head.setBackgroundColor(0xFF2196F3);
+        head.setPadding(dp(20), dp(20), dp(20), dp(18));
+        TextView check = text("✓", 30, Color.WHITE);
+        check.setGravity(Gravity.CENTER);
+        head.addView(check);
+        TextView t1 = text("解锁成功", 20, Color.WHITE);
+        t1.setTypeface(null, Typeface.BOLD);
+        t1.setGravity(Gravity.CENTER);
+        head.addView(t1);
+        gap(head, 4);
+        TextView t2 = text("结束后将自动为您计费", 13, Color.WHITE);
+        t2.setGravity(Gravity.CENTER);
+        head.addView(t2);
+        box.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout body = column();
+        body.setPadding(dp(20), dp(18), dp(20), dp(8));
+        TextView dev = text("设备：" + device.name + (skuName.isEmpty() ? "" : "（" + skuName + "）"), 14, INK);
+        dev.setTypeface(null, Typeface.BOLD);
+        body.addView(dev);
+        gap(body, 12);
+        String[] steps = {
+                "1  按设备上的「出水」按钮开始接水",
+                "2  接水完成后，按设备上的「结束」按钮",
+                "3  结束后系统自动计费，无需其他操作"
+        };
+        for (String s : steps) {
+            TextView st = text(s, 14, INK);
+            st.setPadding(0, 0, 0, dp(8));
+            body.addView(st);
+        }
+        box.addView(body, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(activity).setTitle(null).setView(box)
+                .setPositiveButton("知道了", null).show();
+    }
+
     private void doStart(final String t, final PangGuaiApi.Device device, final String method,
                          final String skuId, final String skuName) {
         job(() -> {
@@ -802,6 +869,7 @@ final class PangGuaiPage {
                 try { PangGuaiApi.checkLocation(t, imei); } catch (Exception ignored) {}
             }
             PangGuaiApi.Unlock u = PangGuaiApi.unlock(t, skuId);
+            handler.post(() -> showUnlockSuccess(device, skuName));
             // 等待使用结束，最多约 5 分钟
             String finalOrder = u.orderNo;
             for (int i = 0; i < 300; i++) {

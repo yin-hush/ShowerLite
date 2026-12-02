@@ -162,6 +162,8 @@ final class Store {
                 PangGuaiApi.Device d = new PangGuaiApi.Device(
                         o.optString("goodsId"), o.optString("name"), o.optInt("dtype", 8));
                 d.pinned = o.optBoolean("pinned", false);
+                d.status = o.optString("status", "");
+                d.location = o.optString("location", "");
                 out.add(d);
             }
         } catch (Exception ignored) {}
@@ -173,7 +175,8 @@ final class Store {
         for (PangGuaiApi.Device d : list) {
             try {
                 a.put(new JSONObject().put("goodsId", d.goodsId).put("name", d.name)
-                        .put("dtype", d.dtype).put("pinned", d.pinned));
+                        .put("dtype", d.dtype).put("pinned", d.pinned)
+                        .put("status", d.status).put("location", d.location));
             }
             catch (Exception ignored) {}
         }
