@@ -296,10 +296,11 @@ function huiLogin(){
     try{
       var j=await ilife('POST','/acc/login/code',{un:p,authCode:c,s:key});
       if(j.code!==0)throw new Error(j.msg||'验证码发送失败');
+      window.__smsDiag='code='+j.code+' msg=短信已下发';
       save('hui_sms_deadline',Date.now()+60000);
       notice.textContent='短信已发送，请查看验证码';
       tick();
-    }catch(e){notice.textContent=e.message||'发送失败';loadCaptcha()}
+    }catch(e){window.__smsDiag='发送失败：'+(e.message||'未知错误');notice.textContent=e.message||'发送失败';loadCaptcha()}
     busy=false;
   };
   function tick(){
@@ -316,13 +317,14 @@ function huiLogin(){
     busy=true;loginBtn.disabled=true;loginBtn.textContent='登录中…';notice.textContent='';
     try{
       // 服务端按客户端身份验签，浏览器不能改 UA，逐一尝试已验证/在用的组合。
+      // 安卓组合必须放最前：服务端可能先校验短信验证码再检查功能权限，
+      // 若先试 iOS 组合，验证码可能在返回 -97 前就被消耗，导致后续必报「短信验证码错误」
       var plans=[
-        {n:'iOS身份+iOS盐', salt:SALT_IOS, identity:'ios'},
         {n:'安卓身份+安卓盐', salt:SALT, identity:null},
         {n:'iOS盐+安卓头', salt:SALT_IOS, identity:null},
-        {n:'安卓盐+iOS头', salt:SALT, identity:'ios'}
+        {n:'iOS身份+iOS盐', salt:SALT_IOS, identity:'ios'}
       ];
-      var j=null,lastMsg='',diag=[];
+      var j=null,lastMsg='',diag=['【短信发送】'+(window.__smsDiag||'未记录')];
       for(var pi=0;pi<plans.length;pi++){
         var pl=plans[pi];
         var sign=hexMd5('authCode='+c+'&un='+p+pl.salt);
@@ -331,7 +333,10 @@ function huiLogin(){
         if(j.code===0)break;
         lastMsg=j.msg||'登录失败（'+j.code+'）';
         // 仅当验证码本身错误时才停止（换身份无意义），其它错误继续尝试
-        if(/短信验证码错误|验证码不正确|验证码错误/.test(lastMsg))break;
+        if(/短信验证码错误|验证码不正确|验证码错误/.test(lastMsg)){
+          diag.push('提示：短信验证码在校验时被判定无效。若确认输入无误，请重新获取短信验证码后再登录一次（旧验证码可能已被某次尝试消耗或已过期）。');
+          break;
+        }
       }
       window.__loginDiag='【浏览器UA】'+navigator.userAgent+'\n\n【各身份尝试】\n'+diag.join('\n');
       if(!j||j.code!==0)throw new Error(lastMsg||'登录失败');
@@ -341,7 +346,9 @@ function huiLogin(){
       store.hui={token:t,phone:p,devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:'',dtype:load('hui_dtype',{})};
       render();
     }catch(e){
-      notice.textContent=(e.message||'登录失败')+'　';
+      var em=e.message||'登录失败';
+      if(/短信验证码错误|验证码不正确|验证码错误/.test(em))em+='。请重新获取短信验证码后立即登录，不要重复点击';
+      notice.textContent=em+'　';
       var dlink=el('a',{text:'查看诊断',href:'javascript:void(0)'});
       dlink.onclick=function(){dialog('登录诊断',window.__loginDiag||'无诊断信息')};
       notice.appendChild(dlink);
