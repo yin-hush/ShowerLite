@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="校园生活">
+<meta name="theme-color" content="#1976D2">
+<title>校园生活</title>
+<style>
+:root{
+  --bg:#E9EDF2; --card:#F8FAFC; --ink:#1A1C1E; --sub:#6B7280;
+  --blue:#1976D2; --onblue:#FFFFFF; --pbc:#DCE9F9; --line:#DDE3EA;
+  --red:#E53935; --green:#2E7D32; --orange:#E65100; --gray:#9E9E9E;
+  --shadow:0 2px 10px rgba(20,40,80,.06);
+}
+html[data-theme="dark"]{
+  --bg:#12151A; --card:#1E242C; --ink:#E8EAED; --sub:#9AA4B2;
+  --blue:#7EB6FF; --onblue:#0F1419; --pbc:#1B3B5C; --line:#2A323C;
+  --shadow:0 2px 10px rgba(0,0,0,.3);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:15px}
+body{display:flex;flex-direction:column;overflow:hidden}
+#head{padding:calc(env(safe-area-inset-top) + 10px) 16px 8px;display:flex;align-items:center;gap:10px;background:var(--card);border-bottom:1px solid var(--line)}
+#head .title{font-size:17px;font-weight:700;color:var(--blue)}
+#head .spacer{flex:1}
+#main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px 20px}
+#nav{display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:6px}
+.navbtn{flex:1;height:46px;border:0;border-radius:12px;background:var(--pbc);color:var(--blue);font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.navbtn.on{background:var(--blue);color:var(--onblue)}
+button,.btn{border:0;border-radius:10px;background:var(--pbc);color:var(--blue);font-size:14px;padding:10px 14px;min-height:42px;font-weight:600;cursor:pointer}
+button.primary{background:var(--blue);color:var(--onblue)}
+button:disabled{opacity:.45;cursor:default}
+input,select{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);
+  padding:12px 14px;font-size:16px;outline:none;margin:0}
+input:focus{border-color:var(--blue)}
+.card{background:var(--card);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1;min-width:0}
+.muted{color:var(--sub);font-size:12px}
+.small{font-size:13px}
+.hint{color:var(--sub);font-size:12px;margin:6px 0 0}
+.title-lg{font-size:26px;font-weight:800;margin:6px 0}
+.brand{font-size:14px;font-weight:700;color:var(--blue);margin-bottom:22px}
+.label{font-size:13px;color:var(--sub);margin:0 0 6px 2px}
+.space{height:14px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{white-space:nowrap;padding:8px 14px;border-radius:18px;background:var(--pbc);color:var(--blue);font-size:14px;font-weight:700;cursor:pointer}
+.tab.on{background:var(--blue);color:var(--onblue)}
+.topbtns{display:flex;gap:8px;margin-bottom:10px}
+.topbtns button{flex:none;padding:8px 12px;min-height:38px;font-size:13px}
+.eye{width:30px;height:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none;border-radius:8px}
+.eye svg{width:20px;height:20px;fill:var(--sub)}
+.account{display:flex;align-items:center;gap:8px;padding:2px 2px 12px;font-size:13px;color:var(--sub)}
+.badge{font-size:12px;font-weight:700;white-space:nowrap}
+.dot{font-size:11px;margin-right:2px}
+.danger{color:var(--red)}
+.empty{text-align:center;padding:40px 16px;color:var(--sub)}
+.empty b{display:block;font-size:18px;color:var(--ink);margin-bottom:8px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal.show{display:flex}
+.modal .box{background:var(--card);border-radius:18px;width:100%;max-width:380px;max-height:80vh;overflow:auto;padding:20px}
+.modal h3{margin:0 0 12px;font-size:17px}
+.modal .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.notice{font-size:13px;color:var(--sub);min-height:18px;margin:8px 2px}
+.step{font-size:14px;line-height:1.7;margin:6px 0}
+.opt{display:block;width:100%;text-align:left;margin:6px 0}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(20,24,30,.92);color:#fff;
+  padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;max-width:80%;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.captcha{width:110px;height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);object-fit:contain;cursor:pointer;flex:none}
+.mini{font-size:12px;color:var(--sub);text-align:center;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="head"><span class="title">校园生活</span><span class="spacer"></span><span class="muted" id="ver"></span></div>
+<div id="main"></div>
+<div id="nav">
+  <button class="navbtn on" data-m="0">慧生活</button>
+  <button class="navbtn" data-m="1">胖乖生活</button>
+  <button class="navbtn" data-m="2">设置</button>
+</div>
+<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 常量与工具 ================= */
+var SALT='AbCdEfGhIjKlMnOpQrStUvWxYz12345';
+var ILIFE='https://i.ilife798.com/api/v1';
+var QK='https://userapi.qiekj.com/';
+var VERSION='1.0.0';
+var module=0;
+var store={};
+var busy=false;
+var lastHash='';
+
+function $(s){return document.querySelector(s)}
+function el(tag,attrs,children){
+  var e=document.createElement(tag);
+  if(attrs) for(var k in attrs){
+    if(k==='class')e.className=attrs[k];
+    else if(k==='text')e.textContent=attrs[k];
+    else if(k==='html')e.innerHTML=attrs[k];
+    else if(k.slice(0,2)==='on')e.addEventListener(k.slice(2),attrs[k]);
+    else if(attrs[k]!==null&&attrs[k]!==undefined)e.setAttribute(k,attrs[k]);
+  }
+  if(children) (Array.isArray(children)?children:[children]).forEach(function(c){if(c)e.appendChild(c)});
+  return e;
+}
+function toast(msg){
+  var t=$('#toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove('show')},2200);
+}
+function load(k,d){try{var v=localStorage.getItem('campus_'+k);return v===null?d:JSON.parse(v)}catch(e){return d}}
+function save(k,v){try{localStorage.setItem('campus_'+k,JSON.stringify(v))}catch(e){}}
+function maskPhone(p){return p&&p.length===11?p.slice(0,3)+' ···· '+p.slice(7):(p||'')}
+function uid(){return Math.random().toString(36).slice(2,11)}
+
+/* MD5 (RFC1321) — 用于慧生活登录签名 */
+function md5(str){
+  function rl(x,n){return(x<<n)|(x>>>(32-n))}
+  function au(x,y){
+    var x8=x&0x80000000,y8=y&0x80000000,x4=x&0x40000000,y4=y&0x40000000;
+    var r=(x&0x3FFFFFFF)+(y&0x3FFFFFFF);
+    if(x4&y4)return(r^0x80000000^x8^y8);
+    if(x4|y4){if(r&0x40000000)return(r^0xC0000000^x8^y8);return(r^0x40000000^x8^y8)}
+    return(r^x8^y8);
+  }
+  function cmn(q,a,b,x,s,t){a=au(au(a,q),au(x,t));return au(rl(a,s),b)}
+  function ff(a,b,c,d,x,s,t){return cmn((b&c)|((~b)&d),a,b,x,s,t)}
+  function gg(a,b,c,d,x,s,t){return cmn((b&d)|(c&(~d)),a,b,x,s,t)}
+  function hh(a,b,c,d,x,s,t){return cmn(b^c^d,a,b,x,s,t)}
+  function ii(a,b,c,d,x,s,t){return cmn(c^(b|(~d)),a,b,x,s,t)}
+  function enc(x){
+    var b='',c='';
+    for(var i=0;i<4;i++){b+=String.fromCharCode((x>>(i*8))&255);c+=String.fromCharCode((x>>(i*8+4))&15)}
+    return b;
+  }
+  var s=unescape(encodeURIComponent(str));
+  var len=s.length,words=[];
+  for(var i=0;i<len;i++)words[i>>2]|=s.charCodeAt(i)<<((i%4)*8);
+  words[len>>2]|=0x80<<((len%4)*8);
+  words[(((len*8+64)>>9)<<4)+14]=len*8;
+  var a=0x67452301,b=0xefcdab89,c=0x98badcfe,d=0x10325476;
+  for(var i=0;i<words.length;i+=16){
+    var oa=a,ob=b,oc=c,od=d;
+    a=ff(a,b,c,d,words[i+0],7,-680876936);d=ff(d,a,b,c,words[i+1],12,-389564586);
+    c=ff(c,d,a,b,words[i+2],17,606105819);b=ff(b,c,d,a,words[i+3],22,-1044525330);
+    a=ff(a,b,c,d,words[i+4],7,-176418897);d=ff(d,a,b,c,words[i+5],12,1200080426);
+    c=ff(c,d,a,b,words[i+6],17,-1473231341);b=ff(b,c,d,a,words[i+7],22,-45705983);
+    a=ff(a,b,c,d,words[i+8],7,1770035416);d=ff(d,a,b,c,words[i+9],12,-1958414417);
+    c=ff(c,d,a,b,words[i+10],17,-42063);b=ff(b,c,d,a,words[i+11],22,-1990404162);
+    a=ff(a,b,c,d,words[i+12],7,1804603682);d=ff(d,a,b,c,words[i+13],12,-40341101);
+    c=ff(c,d,a,b,words[i+14],17,-1502002290);b=ff(b,c,d,a,words[i+15],22,1236535329);
+    a=gg(a,b,c,d,words[i+1],5,-165796510);d=gg(d,a,b,c,words[i+6],9,-1069501632);
+    c=gg(c,d,a,b,words[i+11],14,643717713);b=gg(b,c,d,a,words[i+0],20,-373897302);
+    a=gg(a,b,c,d,words[i+5],5,-701558691);d=gg(d,a,b,c,words[i+10],9,38016083);
+    c=gg(c,d,a,b,words[i+15],14,-660478335);b=gg(b,c,d,a,words[i+4],20,-405537848);
+    a=gg(a,b,c,d,words[i+9],5,568446438);d=gg(d,a,b,c,words[i+14],9,-1019803690);
+    c=gg(c,d,a,b,words[i+3],14,-187363961);b=gg(b,c,d,a,words[i+8],20,1163531501);
+    a=gg(a,b,c,d,words[i+13],5,-1444681467);d=gg(d,a,b,c,words[i+2],9,-51403784);
+    c=gg(c,d,a,b,words[i+7],14,1735328473);b=gg(b,c,d,a,words[i+12],20,-1926607734);
+    a=hh(a,b,c,d,words[i+5],4,-378558);d=hh(d,a,b,c,words[i+8],11,-2022574463);
+    c=hh(c,d,a,b,words[i+11],16,1839030562);b=hh(b,c,d,a,words[i+14],23,-35309556);
+    a=hh(a,b,c,d,words[i+1],4,-1530992060);d=hh(d,a,b,c,words[i+4],11,1272893353);
+    c=hh(c,d,a,b,words[i+7],16,-155497632);b=hh(b,c,d,a,words[i+10],23,-1094730640);
+    a=hh(a,b,c,d,words[i+13],4,681279174);d=hh(d,a,b,c,words[i+0],11,-358537222);
+    c=hh(c,d,a,b,words[i+3],16,-722521979);b=hh(b,c,d,a,words[i+6],23,76029189);
+    a=hh(a,b,c,d,words[i+9],4,-640364487);d=hh(d,a,b,c,words[i+12],11,-421815835);
+    c=hh(c,d,a,b,words[i+15],16,530742520);b=hh(b,c,d,a,words[i+2],23,-995338651);
+    a=ii(a,b,c,d,words[i+0],6,-198630844);d=ii(d,a,b,c,words[i+7],10,1126891415);
+    c=ii(c,d,a,b,words[i+14],15,-1416354905);b=ii(b,c,d,a,words[i+5],21,-57434055);
+    a=ii(a,b,c,d,words[i+12],6,1700485571);d=ii(d,a,b,c,words[i+3],10,-1894986606);
+    c=ii(c,d,a,b,words[i+10],15,-1051523);b=ii(b,c,d,a,words[i+1],21,-2054922799);
+    a=ii(a,b,c,d,words[i+8],6,1873313359);d=ii(d,a,b,c,words[i+15],10,-30611744);
+    c=ii(c,d,a,b,words[i+6],15,-1560198380);b=ii(b,c,d,a,words[i+13],21,1309151649);
+    a=ii(a,b,c,d,words[i+4],6,-145523070);d=ii(d,a,b,c,words[i+11],10,-1120210379);
+    c=ii(c,d,a,b,words[i+2],15,718787259);b=ii(b,c,d,a,words[i+9],21,-343485551);
+    a=au(a,oa);b=au(b,ob);c=au(c,oc);d=au(d,od);
+  }
+  return enc(a)+enc(b)+enc(c)+enc(d).replace(/^/,'');
+}
+function hexMd5(s){
+  var raw=md5(s),out='';
+  for(var i=0;i<raw.length;i++){var h=raw.charCodeAt(i).toString(16);out+=(h.length<2?'0':'')+h}
+  return out.slice(0,32);
+}
+
+/* ================= 网络请求 ================= */
+async function ilife(method,path,body,token){
+  var headers={'VersionCode':'3.1.9','ApplicationType':'1,1','Accept-Language':'zh-Hans-CN;q=1'};
+  if(token)headers['Authorization']=token;
+  var init={method:method,headers:headers};
+  if(body!==undefined){headers['Content-Type']='application/json; charset=utf-8';init.body=JSON.stringify(body)}
+  var resp=await fetch(ILIFE+path,init);
+  var txt=await resp.text();
+  var j;try{j=JSON.parse(txt)}catch(e){throw new Error('服务器响应异常（HTTP '+resp.status+'）')}
+  return j;
+}
+async function qk(path,fields,token,isLogin){
+  // 注意：User-Agent / Host 属浏览器禁止设置的头，设置会被忽略；
+  // 实际发出的 UA 是浏览器自带的，Host 由 URL 决定（正好是 userapi.qiekj.com）。
+  var h={'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','Version':'1.59.3',
+    'channel':isLogin?'android_app':'channel','phoneBrand':'Redmi',
+    'timestamp':String(Date.now())};
+  if(token){h['token']=token;h['Authorization']=token}
+  fields=fields||{};
+  if(token)fields.token=token;
+  var pairs=[];for(var k in fields)pairs.push(encodeURIComponent(k)+'='+encodeURIComponent(fields[k]||''));
+  var resp=await fetch(QK+path,{method:'POST',headers:h,body:pairs.join('&')});
+  var txt=await resp.text();var j;try{j=JSON.parse(txt)}catch(e){throw new Error('服务器响应异常')}
+  return j;
+}
+function qkOk(j){return j&&(j.code===0||j.code===200||j.status===0||j.status===200)}
+function qkMsg(j){return(j&&(j.msg||j.message))||'操作失败'}
+
+/* ================= 隐私眼睛 ================= */
+var EYE_ON='<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>';
+var EYE_OFF='<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75C19.27 7.61 15.89 4.5 11 4.5c-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.41-1.42.63-2.2.63-2.76 0-5-2.24-5-5 0-.78.22-1.53.63-2.2z"/></svg>';
+function eyeButton(){var e=el('div',{class:'eye'});e.innerHTML=load('privacy',false)?EYE_OFF:EYE_ON;
+  e.onclick=function(){save('privacy',!load('privacy',false));render()};return e}
+
+/* ================= 弹窗 ================= */
+function dialog(title,content,buttons){
+  var box=$('#modalBox');box.innerHTML='';
+  box.appendChild(el('h3',{text:title}));
+  if(typeof content==='string')box.appendChild(el('div',{class:'small',text:content}));
+  else box.appendChild(content);
+  var act=el('div',{class:'actions'});
+  (buttons||[{t:'知道了'}]).forEach(function(b){
+    act.appendChild(el('button',{class:b.primary?'primary':'',text:b.t,onclick:function(){
+      if(b.fn)b.fn();$('#modal').classList.remove('show');
+    }}));
+  });
+  box.appendChild(act);$('#modal').classList.add('show');
+}
+
+/* ================= 慧生活模块 ================= */
+function huiLogin(){
+  var key=uid().slice(0,10);
+  var captchaReady=false;
+  var box=el('div');
+  box.appendChild(el('div',{class:'brand',text:'校园生活'}));
+  box.appendChild(el('div',{class:'title-lg',text:'慧生活 798'}));
+  box.appendChild(el('div',{class:'small muted',text:'登录凭证仅保存在本机，无广告、无积分任务。'}));
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'label',text:'手机号'}));
+  var phone=el('input',{type:'tel',placeholder:'请输入11位手机号',value:load('hui_phone','')});
+  box.appendChild(phone);
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'label',text:'图形验证码'}));
+  var gcode=el('input',{placeholder:'输入图中字符'});
+  var img=el('img',{class:'captcha',alt:'点击更换'});
+  img.onclick=function(){loadCaptcha()};
+  var grow=el('div',{class:'row'});
+  grow.appendChild(gcode);grow.appendChild(img);box.appendChild(grow);
+  box.appendChild(el('p',{class:'hint',text:'点击图片更换验证码'}));
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'label',text:'短信验证码'}));
+  var srow=el('div',{class:'row'});
+  var sms=el('input',{placeholder:'验证码',inputmode:'numeric',class:'grow'});
+  var smsBtn=el('button',{text:'获取验证码',disabled:'disabled'});
+  srow.appendChild(sms);srow.appendChild(smsBtn);box.appendChild(srow);
+  box.appendChild(el('div',{class:'space'}));
+  var loginBtn=el('button',{class:'primary',text:'登录',style:'width:100%'});
+  var notice=el('div',{class:'notice'});
+  box.appendChild(loginBtn);box.appendChild(notice);
+  box.appendChild(el('p',{class:'mini',text:'删除设备只移除本应用快捷入口，不影响账号收藏。'}));
+  $('#main').innerHTML='';$('#main').appendChild(box);
+
+  async function loadCaptcha(){
+    key=uid().slice(0,10);captchaReady=false;smsBtn.disabled=true;
+    try{
+      var r=await fetch(ILIFE+'/captcha/?s='+encodeURIComponent(key)+'&r='+Date.now(),
+        {headers:{'VersionCode':'3.1.9','ApplicationType':'1,1','Accept-Language':'zh-Hans-CN;q=1'}});
+      var blob=await r.blob();img.src=URL.createObjectURL(blob);captchaReady=true;
+    }catch(e){img.src=ILIFE+'/captcha/?s='+encodeURIComponent(key)+'&r='+Date.now();captchaReady=true;
+      notice.textContent='验证码若显示不出，请检查网络';}
+  }
+  smsBtn.onclick=async function(){
+    if(busy||!captchaReady)return;
+    var p=phone.value.trim(),c=gcode.value.trim();
+    if(!/^1\d{10}$/.test(p)){toast('请输入正确的手机号');return}
+    if(!c){toast('请填写图形验证码');return}
+    busy=true;smsBtn.disabled=true;notice.textContent='正在发送…';
+    try{
+      var j=await ilife('POST','/acc/login/code',{un:p,authCode:c,s:key});
+      if(j.code!==0)throw new Error(j.msg||'验证码发送失败');
+      save('hui_sms_deadline',Date.now()+60000);
+      notice.textContent='短信已发送，请查看验证码';
+      tick();
+    }catch(e){notice.textContent=e.message||'发送失败';loadCaptcha()}
+    busy=false;
+  };
+  function tick(){
+    var left=Math.max(0,Math.ceil((load('hui_sms_deadline',0)-Date.now())/1000));
+    smsBtn.textContent=left>0?(left+'秒后重发'):'获取验证码';
+    smsBtn.disabled=busy||!captchaReady||left>0;
+    if(left>0)setTimeout(tick,1000);
+  }
+  loginBtn.onclick=async function(){
+    if(busy)return;
+    var p=phone.value.trim(),c=sms.value.trim();
+    if(!/^1\d{10}$/.test(p)){toast('请输入正确的手机号');return}
+    if(!/^\d{4,8}$/.test(c)){toast('请填写短信验证码');return}
+    busy=true;loginBtn.disabled=true;loginBtn.textContent='登录中…';notice.textContent='';
+    try{
+      var sign=hexMd5('authCode='+c+'&un='+p+SALT);
+      var j=await ilife('POST','/acc/login?sign='+sign,{un:p,authCode:c});
+      if(j.code!==0)throw new Error(j.msg||'登录失败（'+j.code+'）');
+      var al=(j.data&&j.data.al)||{},t=al.token||'';
+      if(!t)throw new Error('登录返回异常，请重试');
+      save('hui_token',t);save('hui_phone',p);
+      store.hui={token:t,phone:p,devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:'',dtype:load('hui_dtype',{})};
+      render();
+    }catch(e){notice.textContent=e.message||'登录失败';loginBtn.disabled=false;loginBtn.textContent='登录'}
+    busy=false;
+  };
+  loadCaptcha();tick();
+}
+
+function huiHome(){
+  var box=el('div');
+  var top=el('div',{class:'topbtns'});
+  top.appendChild(el('button',{text:'刷新',onclick:function(){huiRefresh()}}));
+  top.appendChild(el('button',{text:'添加',onclick:huiAddMenu}));
+  top.appendChild(el('button',{text:'更多',onclick:huiMore}));
+  box.appendChild(top);
+  var acc=el('div',{class:'account'});
+  var hide=load('privacy',false);
+  var phoneTxt=el('span',{text:hide?'手机号 ****':maskPhone(store.hui.phone)});
+  var walletTxt=el('span',{text:hide?'钱包：****':(store.hui.wallet?('钱包：'+store.hui.wallet):'')});
+  acc.appendChild(phoneTxt);acc.appendChild(el('span',{class:'grow'}));acc.appendChild(walletTxt);acc.appendChild(eyeButton());
+  box.appendChild(acc);
+  var tabs=el('div',{class:'tabs'});
+  var labels=['淋浴','洗烘','吹风','饮水','常用设备'];
+  var dtypes=[6,10,20,8,0];
+  var active=load('hui_tab',0);
+  function renderTabs(){
+    tabs.innerHTML='';
+    labels.forEach(function(l,i){
+      tabs.appendChild(el('div',{class:'tab'+(i===active?' on':''),text:l,onclick:function(){active=i;save('hui_tab',i);renderTabs();renderList()}}));
+    });
+  }
+  box.appendChild(tabs);
+  var list=el('div');box.appendChild(list);
+  var notice=el('div',{class:'notice'});box.appendChild(notice);
+  $('#main').innerHTML='';$('#main').appendChild(box);
+  renderTabs();renderList();
+
+  function renderList(){
+    list.innerHTML='';
+    var filter=dtypes[active];
+    var arr=store.hui.devices.filter(function(d){return filter===0||Number(d.dtype||0)===filter});
+    if(!arr.length){
+      list.appendChild(el('div',{class:'empty',html:'<b>暂无设备</b>点击「添加」可扫码或输入编号<br>也可先到慧生活798收藏设备后刷新'}));
+      return;
+    }
+    arr.forEach(function(d){
+      var c=el('div',{class:'card'});
+      c.appendChild(el('div',{text:d.name||('设备 '+d.id),style:'font-weight:700;font-size:16px;margin-bottom:6px'}));
+      c.appendChild(el('div',{class:'muted',text:typeName(d.dtype)+' · 编号 '+d.id}));
+      c.appendChild(el('div',{class:'space'}));
+      c.appendChild(el('button',{class:'primary',text:d.running?'停止':'开始'+typeName(d.dtype),style:'width:100%',onclick:function(){huiControl(d,!d.running)}}));
+      list.appendChild(c);
+    });
+  }
+  function typeName(t){t=Number(t||0);return t===6?'淋浴':t===10?'洗烘':t===20?'吹风':t===8?'饮水':'设备'}
+  window._huiRenderList=renderList;
+  window._huiNotice=notice;
+}
+
+function huiRefresh(){
+  if(busy)return;busy=true;
+  var t=store.hui.token;
+  if(window._huiNotice)window._huiNotice.textContent='正在刷新…';
+  (async function(){
+    try{
+      var list=await ilife('GET','/ui/app/master',undefined,t);
+      if(list.code!==0)throw new Error(list.msg||'设备列表失败');
+      var favos=(list.data&&list.data.favos)||[];
+      var hidden=store.hui.hidden||[];
+      var arr=store.hui.devices.slice();
+      for(var i=0;i<favos.length;i++){
+        var o=favos[i],id=String(o.id||'');
+        if(!id||hidden.indexOf(id)>=0)continue;
+        var exists=arr.some(function(d){return d.id===id});
+        if(!exists){var dtype=(o.bm&&o.bm.dtype)||o.dtype||0;arr.push({id:id,name:o.name||'',dtype:dtype,running:false})}
+      }
+      store.hui.devices=arr;save('hui_devices',arr);
+      try{
+        var wr=await ilife('GET','/acc/wallet/owner?all=true',undefined,t);
+        var data=(wr&&wr.data)||{},ws=[];
+        if(data.aw)ws.push(data.aw);
+        if(data.eps)ws=ws.concat(data.eps);
+        var parts=[],seen={};
+        ws.forEach(function(w){var ep=w&&w.ep;if(!ep||seen[ep.id])return;seen[ep.id]=1;
+          var amt=w.total!==undefined?w.total:w.olCash;if(amt===undefined)return;
+          parts.push((ep.name||'余额')+' ¥'+Number(amt).toFixed(2));});
+        store.hui.wallet=parts.join(' / ');save('hui_wallet',store.hui.wallet);
+      }catch(e){}
+      if(window._huiRenderList)window._huiRenderList();
+      if(window._huiNotice)window._huiNotice.textContent='';
+      updateAccountTexts();
+      toast('刷新完成');
+    }catch(e){if(window._huiNotice)window._huiNotice.textContent=e.message||'刷新失败';toast(e.message||'刷新失败')}
+    busy=false;
+  })();
+}
+function updateAccountTexts(){
+  var hide=load('privacy',false);
+  var spans=document.querySelectorAll('#main .account span');
+  if(spans.length>=3){
+    spans[0].textContent=hide?'手机号 ****':maskPhone(store.hui.phone||store.pg.phone||'');
+    spans[2].textContent=hide?'钱包：****':((store.hui&&store.hui.wallet)?('钱包：'+store.hui.wallet):'');
+  }
+}
+async function huiControl(d,start){
+  if(busy)return;busy=true;
+  var t=store.hui.token;
+  if(window._huiNotice)window._huiNotice.textContent=start?'正在开启…':'正在结束…';
+  try{
+    if(start){
+      var mode=load('hui_pay',0)===0?21:91;
+      var r=await ilife('GET','/dev/start?did='+encodeURIComponent(d.id)+'&upgrade=true&ptype='+mode+'&rcp=false&cnt=1&args=',undefined,t);
+      if(r.code!==0&&mode===21){r=await ilife('GET','/dev/start?did='+encodeURIComponent(d.id)+'&upgrade=true&ptype=91&rcp=false&cnt=1&args=',undefined,t)}
+      if(r.code!==0)throw new Error(r.msg||('启动失败（'+r.code+'）'));
+      d.running=true;
+    }else{
+      var r2=await ilife('GET','/dev/end?did='+encodeURIComponent(d.id)+'&rcp=false',undefined,t);
+      if(r2.code!==0)throw new Error(r2.msg||'结束失败');
+      d.running=false;
+    }
+    save('hui_devices',store.hui.devices);
+    if(window._huiRenderList)window._huiRenderList();
+    if(window._huiNotice)window._huiNotice.textContent=start?'已开启':'已结束';
+  }catch(e){if(window._huiNotice)window._huiNotice.textContent=e.message||'操作失败';toast(e.message||'操作失败')}
+  busy=false;
+}
+function huiAddMenu(){
+  dialog('添加慧生活设备',el('div',{},[
+    el('button',{class:'opt',text:'手动输入编号',onclick:function(){setTimeout(huiAddDialog,50)}}),
+    el('button',{class:'opt',text:'扫一扫（需摄像头，失败请手动输入）',onclick:function(){setTimeout(scanQr,50)}})
+  ]),[{t:'取消'}]);
+}
+function huiAddDialog(){
+  var box=el('div');
+  var id=el('input',{placeholder:'设备编号'});
+  var name=el('input',{placeholder:'设备名称（可选）'});
+  box.appendChild(el('p',{class:'label',text:'设备编号'}));box.appendChild(id);
+  box.appendChild(el('div',{class:'space'}));box.appendChild(el('p',{class:'label',text:'设备名称（可选）'}));box.appendChild(name);
+  dialog('添加设备',box,[{t:'取消'},{t:'添加',primary:true,fn:function(){
+    var did=parseDid(id.value);if(!did){toast('未识别到设备编号');return}
+    if(store.hui.devices.some(function(d){return d.id===did})){toast('设备已添加');return}
+    store.hui.devices.push({id:did,name:name.value.trim()||did,dtype:0,running:false});
+    save('hui_devices',store.hui.devices);if(window._huiRenderList)window._huiRenderList();toast('已添加');
+  }}]);
+}
+function parseDid(raw){
+  var s=(raw||'').trim();
+  var m=s.match(/[?&](?:id|did|goodsId)=([A-Za-z0-9_\-]+)/);if(m)return m[1];
+  m=s.match(/\/([A-Za-z0-9_\-]{4,})$/);if(m)return m[1];
+  return /^[A-Za-z0-9_\-]{4,64}$/.test(s)?s:'';
+}
+function huiMore(){
+  dialog('慧生活 · 更多',el('div',{},[
+    el('button',{class:'opt',text:'支付方式：'+(load('hui_pay',0)===0?'支付宝免密（默认）':'校园钱包'),onclick:function(){setTimeout(huiPayDialog,50)}}),
+    el('button',{class:'opt',text:'退出慧生活登录',onclick:function(){setTimeout(function(){
+      dialog('退出慧生活登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
+        localStorage.removeItem('hui_token');store.hui.token='';render();
+      }}]);
+    },50)}})
+  ]),[{t:'关闭'}]);
+}
+function huiPayDialog(){
+  var cur=load('hui_pay',0);
+  dialog('慧生活默认支付方式',el('div',{},[
+    el('button',{class:'opt',text:(cur===0?'✓ ':'')+'支付宝免密（推荐，默认）',onclick:function(){save('hui_pay',0);toast('已设为支付宝免密');$('#modal').classList.remove('show')}}),
+    el('button',{class:'opt',text:(cur===1?'✓ ':'')+'校园钱包',onclick:function(){save('hui_pay',1);toast('已设为校园钱包');$('#modal').classList.remove('show')}})
+  ]),[{t:'取消'}]);
+}
+
+/* ================= 扫码（可用则用，不可用降级） ================= */
+function scanQr(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof BarcodeDetector==='undefined'){
+    dialog('无法调用摄像头','当前环境不支持网页扫码（本地文件或浏览器限制）。请在「添加」里手动输入设备编号。',[{t:'知道了'}]);
+    return;
+  }
+  dialog('扫一扫','即将打开摄像头，请对准设备二维码。',[{t:'取消'},{t:'开始扫描',primary:true,fn:function(){
+    startScan();
+  }}]);
+}
+async function startScan(){
+  try{
+    var stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    var box=el('div');
+    var vid=el('video',{autoplay:'autoplay',playsinline:'true',style:'width:100%;border-radius:12px'});
+    vid.srcObject=stream;box.appendChild(vid);
+    var note=el('p',{class:'hint',text:'扫描中…'});
+    box.appendChild(note);
+    dialog('扫一扫',box,[{t:'取消',fn:function(){stream.getTracks().forEach(function(t){t.stop()})}}]);
+    var detector=new BarcodeDetector({formats:['qr_code']});
+    var timer=setInterval(async function(){
+      try{
+        var codes=await detector.detect(vid);
+        if(codes.length){
+          clearInterval(timer);stream.getTracks().forEach(function(t){t.stop()});
+          $('#modal').classList.remove('show');
+          var code=codes[0].rawValue;
+          handleScan(code);
+        }
+      }catch(e){}
+    },400);
+  }catch(e){dialog('无法打开摄像头','请在系统设置里允许本网页使用相机，或手动输入设备编号。',[{t:'知道了'}])}
+}
+function handleScan(code){
+  if(module===0){
+    var did=parseDid(code);
+    if(!did){toast('未识别到设备编号');return}
+    if(store.hui.devices.some(function(d){return d.id===did})){toast('设备已在列表');return}
+    store.hui.devices.push({id:did,name:'设备 '+did,dtype:0,running:false});
+    save('hui_devices',store.hui.devices);if(window._huiRenderList)window._huiRenderList();toast('已添加设备 '+did);
+  }else{
+    var gid=pgParseDid(code);
+    if(!gid){toast('未识别到设备编号');return}
+    if(store.pg.devices.some(function(d){return d.goodsId===gid})){toast('设备已在列表');return}
+    store.pg.devices.push({goodsId:gid,name:'饮水设备 '+gid,dtype:8,pinned:false,status:'',location:''});
+    save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList();toast('已添加设备');
+  }
+}
+
+/* ================= 胖乖生活模块 ================= */
+function pgLogin(){
+  var box=el('div');
+  box.appendChild(el('div',{class:'brand',text:'校园生活'}));
+  box.appendChild(el('div',{class:'title-lg',text:'胖乖生活'}));
+  box.appendChild(el('div',{class:'small muted',text:'使用胖乖生活手机号登录，凭证仅保存在本机。'}));
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'label',text:'手机号'}));
+  var phone=el('input',{type:'tel',placeholder:'请输入11位手机号',value:load('pg_phone','')});box.appendChild(phone);
+  box.appendChild(el('div',{class:'space'}));
+  box.appendChild(el('p',{class:'label',text:'短信验证码'}));
+  var srow=el('div',{class:'row'});
+  var sms=el('input',{placeholder:'验证码',inputmode:'numeric',class:'grow'});
+  var smsBtn=el('button',{text:'获取验证码'});srow.appendChild(sms);srow.appendChild(smsBtn);box.appendChild(srow);
+  box.appendChild(el('div',{class:'space'}));
+  var loginBtn=el('button',{class:'primary',text:'登录',style:'width:100%'});
+  var notice=el('div',{class:'notice'});box.appendChild(loginBtn);box.appendChild(notice);
+  $('#main').innerHTML='';$('#main').appendChild(box);
+  function tick(){var left=Math.max(0,Math.ceil((load('pg_sms_deadline',0)-Date.now())/1000));
+    smsBtn.textContent=left>0?(left+'秒后重发'):'获取验证码';smsBtn.disabled=busy||left>0;if(left>0)setTimeout(tick,1000)}
+  smsBtn.onclick=async function(){
+    if(busy)return;var p=phone.value.trim();if(!/^1\d{10}$/.test(p)){toast('请输入正确的手机号');return}
+    busy=true;smsBtn.disabled=true;notice.textContent='正在发送…';
+    try{var j=await qk('common/sms/sendCode',{phone:p,template:'reg'},'',true);
+      if(!qkOk(j))throw new Error(qkMsg(j));
+      save('pg_sms_deadline',Date.now()+60000);notice.textContent='短信已发送';tick();
+    }catch(e){notice.textContent=e.message||'发送失败'}busy=false;
+  };
+  loginBtn.onclick=async function(){
+    if(busy)return;var p=phone.value.trim(),c=sms.value.trim();
+    if(!/^1\d{10}$/.test(p)){toast('请输入正确的手机号');return}
+    if(!/^\d{4,8}$/.test(c)){toast('请填写短信验证码');return}
+    busy=true;loginBtn.disabled=true;loginBtn.textContent='登录中…';notice.textContent='正在登录…';
+    try{var j=await qk('user/reg',{channel:'android_app',phone:p,verify:c},'',true);
+      if(!qkOk(j))throw new Error(qkMsg(j));
+      var t=(j.data&&j.data.token)||'';if(!t)throw new Error('登录未返回 token');
+      save('pg_token',t);save('pg_phone',p);
+      store.pg={token:t,phone:p,devices:load('pg_devices',[]),balance:''};
+      render();
+    }catch(e){notice.textContent=e.message||'登录失败';loginBtn.disabled=false;loginBtn.textContent='登录'}
+    busy=false;
+  };
+  tick();
+}
+function pgDetectType(o){
+  var raw='';['categoryCode','category','typeCode','deviceType','type','dtype'].some(function(k){var v=o[k];if(v!==undefined&&v!==null&&String(v)!==''){raw=String(v);return true}return false});
+  var t=raw.toLowerCase();
+  if(t==='5'||t.indexOf('water')>=0)return 8;
+  if(t==='6'||t.indexOf('shower')>=0)return 6;
+  if(t==='10'||t.indexOf('wash')>=0)return 10;
+  if(t==='20'||t.indexOf('hair')>=0)return 20;
+  var nm=(o.goodsName||'')+(o.name||'');
+  if(nm.indexOf('淋浴')>=0||nm.indexOf('热水')>=0)return 6;
+  if(nm.indexOf('洗')>=0||nm.indexOf('烘')>=0)return 10;
+  if(nm.indexOf('吹风')>=0)return 20;
+  return 8;
+}
+function pgStatus(o){
+  var keys=['statusText','stateText','workStatusText','statusName','workStatus','status','state','deviceStatus'];
+  for(var i=0;i<keys.length;i++){var v=o[keys[i]];if(v===undefined||v===null||v==='')continue;
+    v=String(v);
+    if(v==='10'||v==='0'||v==='1'||v.toLowerCase()==='idle'||v==='空闲')return '空闲';
+    if(v==='20'||v==='2'||v.toLowerCase()==='busy'||v.indexOf('使用')>=0||v.indexOf('工作')>=0)return '使用中';
+    if(v==='30'||v==='3'||v.toLowerCase()==='offline'||v==='离线')return '离线';
+    return v;
+  }
+  return '';
+}
+function pgLoc(o){
+  var keys=['location','address','siteName','placeName','position','areaName','floorName','orgName'];
+  for(var i=0;i<keys.length;i++){var v=o[keys[i]];if(v&&String(v))return String(v)}
+  return '';
+}
+function collectDevices(node,out){
+  if(!node||typeof node!=='object')return;
+  if(Array.isArray(node)){node.forEach(function(x){collectDevices(x,out)});return}
+  var id=node.goodsId||node.id||node.deviceId;
+  if(id&&!out.some(function(d){return d.goodsId===String(id)})){
+    out.push({goodsId:String(id),name:node.goodsName||node.deviceName||node.name||'设备',
+      dtype:pgDetectType(node),status:pgStatus(node),location:pgLoc(node),pinned:false});
+  }
+  Object.keys(node).forEach(function(k){try{collectDevices(node[k],out)}catch(e){}});
+}
+function pgHome(){
+  var box=el('div');
+  var top=el('div',{class:'topbtns'});
+  top.appendChild(el('button',{text:'刷新',onclick:pgRefresh}));
+  top.appendChild(el('button',{text:'扫一扫',onclick:scanQr}));
+  top.appendChild(el('button',{text:'更多',onclick:pgMore}));
+  box.appendChild(top);
+  var acc=el('div',{class:'account'});
+  var hide=load('privacy',false);
+  acc.appendChild(el('span',{text:hide?'手机号 ****':('手机号 '+maskPhone(store.pg.phone))}));
+  acc.appendChild(el('span',{class:'grow'}));
+  acc.appendChild(el('span',{text:hide?(store.pg.balance?'****':''):(store.pg.balance||'')}));
+  acc.appendChild(eyeButton());box.appendChild(acc);
+  var tabs=el('div',{class:'tabs'});
+  var labels=['洗烘','饮水','淋浴','吹风','常用设备'],dtypes=[10,8,6,20,-1];
+  var active=load('pg_tab',1);
+  function renderTabs(){tabs.innerHTML='';labels.forEach(function(l,i){
+    tabs.appendChild(el('div',{class:'tab'+(i===active?' on':''),text:l,onclick:function(){active=i;save('pg_tab',i);renderTabs();renderList()}}));
+  })}
+  box.appendChild(tabs);
+  var list=el('div');box.appendChild(list);
+  var notice=el('div',{class:'notice'});box.appendChild(notice);
+  $('#main').innerHTML='';$('#main').appendChild(box);
+  renderTabs();renderList();
+  function renderList(){
+    list.innerHTML='';
+    var filter=dtypes[active];
+    var arr=store.pg.devices.filter(function(d){return filter<0||Number(d.dtype)===filter});
+    arr.sort(function(a,b){return(b.pinned?1:0)-(a.pinned?1:0)});
+    if(!arr.length){list.appendChild(el('div',{class:'empty',html:'<b>暂无设备</b>点击「扫一扫」添加，或点「刷新」读取历史设备<br>长按设备可改名/置顶/改类型/删除'}));return}
+    arr.forEach(function(d){
+      var c=el('div',{class:'card'});
+      var head=el('div',{class:'row'});
+      head.appendChild(el('div',{class:'grow',text:d.name||'设备',style:'font-weight:700;font-size:16px'}));
+      if(d.status){var col=statusColor(d.status);
+        head.appendChild(el('span',{class:'badge',text:'● '+d.status,style:'color:'+col}));}
+      c.appendChild(head);
+      var sub=[];if(d.location)sub.push(d.location);
+      sub.push(pgTypeName(d.dtype));sub.push('编号 '+d.goodsId);if(d.pinned)sub.push('置顶');
+      c.appendChild(el('div',{class:'muted',text:sub.join(' · '),style:'margin-top:6px'}));
+      c.appendChild(el('div',{class:'space'}));
+      c.appendChild(el('button',{class:'primary',text:pgAction(d.dtype),style:'width:100%',onclick:function(){pgStart(d)}}));
+      c.onclick=(function(dd){return function(){pgDeviceMenu(dd)}})(d);
+      list.appendChild(c);
+    });
+  }
+  window._pgRenderList=renderList;window._pgNotice=notice;
+}
+function statusColor(s){if(s.indexOf('空闲')>=0)return 'var(--green)';
+  if(s.indexOf('使用')>=0||s.indexOf('工作')>=0)return 'var(--orange)';
+  if(s.indexOf('离线')>=0)return 'var(--gray)';return 'var(--blue)'}
+function pgTypeName(t){t=Number(t);return t===6?'淋浴':t===10?'洗烘':t===20?'吹风':'饮水'}
+function pgAction(t){t=Number(t);return t===6?'开始淋浴':t===10?'开始洗烘':t===20?'开始吹风':'开始接水'}
+function pgParseDid(raw){var s=(raw||'').trim();
+  if(/^\d{6,}$/.test(s))return s;
+  var m=s.match(/[?&](?:goodsId|goods_id|skuId|sku_id|id)=([A-Za-z0-9_\-]+)/);if(m)return m[1];
+  m=s.match(/\/([A-Za-z0-9_\-]{10,})$/);if(m)return m[1];return ''}
+async function pgRefresh(){
+  if(busy)return;busy=true;var t=store.pg.token;
+  if(window._pgNotice)window._pgNotice.textContent='正在刷新…';
+  try{
+    var j=await qk('goods/latestUsed',{categoryCode:'5'},t);
+    if(!qkOk(j))throw new Error(qkMsg(j));
+    var out=[];collectDevices(j.data,out);
+    out.forEach(function(n){var old=store.pg.devices.find(function(x){return x.goodsId===n.goodsId});
+      if(old){n.dtype=old.dtype;n.pinned=old.pinned;if(old.name&&old.name!=='设备')n.name=old.name}});
+    store.pg.devices.forEach(function(old){if(!out.some(function(n){return n.goodsId===old.goodsId}))out.push(old)});
+    store.pg.devices=out;save('pg_devices',out);
+    try{var b=await qk('user/balance',{},t);
+      if(qkOk(b)&&b.data){var coin=Number(b.data.tokenCoin||0)/100;store.pg.balance='小票 ¥'+coin.toFixed(2);save('pg_balance',store.pg.balance)}
+    }catch(e){}
+    if(window._pgRenderList)window._pgRenderList();
+    if(window._pgNotice)window._pgNotice.textContent='';
+    toast('刷新完成');
+  }catch(e){if(window._pgNotice)window._pgNotice.textContent=e.message||'刷新失败';toast(e.message||'刷新失败')}
+  busy=false;
+}
+async function pgStart(d){
+  if(busy)return;busy=true;var t=store.pg.token;
+  if(window._pgNotice)window._pgNotice.textContent='正在读取出水口…';
+  try{
+    var j=await qk('goods/normal/skus',{goodsId:d.goodsId},t);
+    if(!qkOk(j))throw new Error(qkMsg(j));
+    var skus=[];var arr=Array.isArray(j.data)?j.data:(j.data&&(j.data.data||j.data.skus)||[]);
+    if(Array.isArray(arr))arr.forEach(function(o){var id=o.skuId||o.id;if(id)skus.push({id:String(id),name:o.name||o.skuName||o.feature||('出水口'+(skus.length+1))})});
+    if(!skus.length)throw new Error('未获取到 skuId');
+    busy=false;
+    if(skus.length===1){pgDoStart(t,d,skus[0]);return}
+    dialog('选择出水口',el('div',{},skus.map(function(s){
+      return el('button',{class:'opt',text:s.name+'（'+s.id+'）',onclick:function(){$('#modal').classList.remove('show');pgDoStart(t,d,s)}});
+    })),[{t:'取消'}]);
+  }catch(e){if(window._pgNotice)window._pgNotice.textContent=e.message||'启动失败';toast(e.message||'启动失败');busy=false}
+}
+async function pgDoStart(t,d,sku){
+  busy=true;if(window._pgNotice)window._pgNotice.textContent='正在解锁…';
+  try{
+    var imei='';try{var dj=await qk('goods/normal/details',{goodsId:d.goodsId},t);imei=(dj.data&&dj.data.imei)||''}catch(e){}
+    try{await qk('userIntegral/checkUserIsRisk',{},t)}catch(e){}
+    var method=load('pg_pay','15');
+    try{await qk('payChannelRoute/addUserAfterPayChannel',{method:method},t)}catch(e){}
+    if(imei){try{await qk('orderRisk/isCheckLocation',{categoryCode:'04',imei:imei},t)}catch(e){}}
+    var promo='[{"assetId":"0","oldPromotionId":"","orgId":"0","promotionId":"0","promotionType":"-6"},{"assetId":"0","oldPromotionId":"","orgId":"0","promotionId":"0","promotionType":"-7"},{"assetId":"0","oldPromotionId":"0","orgId":"0","promotionId":"0","promotionType":"8"}]';
+    var uj=await qk('goods/water/unlock',{skuId:sku.id,promotions:promo},t);
+    if(!qkOk(uj))throw new Error(qkMsg(uj));
+    var order=(uj.data&&uj.data.orderNo)||'';
+    if(window._pgNotice)window._pgNotice.textContent='已解锁，结束后将自动计费';
+    busy=false;
+    showUnlock(d,sku.name);
+    // 后台轮询计费
+    (async function(){
+      for(var i=0;i<300;i++){
+        await new Promise(function(r){setTimeout(r,1000)});
+        try{var sj=await qk('goods/water/sync',{skuId:sku.id},t);
+          var sd=sj.data||{},ws=Number(sd.workStatus||-1);
+          if(ws!==2&&ws!==20){if(sd.identify)order=sd.identify;break}
+        }catch(e){}
+      }
+      try{await qk('order/afterPay/creating',{orderNo:order},t)}catch(e){}
+      if(window._pgNotice)window._pgNotice.textContent='本次用水已计费，订单 '+order;
+    })();
+  }catch(e){if(window._pgNotice)window._pgNotice.textContent=e.message||'启动失败';toast(e.message||'启动失败');busy=false}
+}
+function showUnlock(d,sku){
+  var box=el('div');
+  var head=el('div',{style:'background:#2196F3;color:#fff;padding:18px;text-align:center;border-radius:12px 12px 0 0'});
+  head.appendChild(el('div',{text:'✓',style:'font-size:30px'}));
+  head.appendChild(el('div',{text:'解锁成功',style:'font-size:20px;font-weight:800'}));
+  head.appendChild(el('div',{text:'结束后将自动为您计费',style:'font-size:13px;margin-top:4px'}));
+  box.appendChild(head);
+  var body=el('div',{style:'padding:16px'});
+  body.appendChild(el('div',{text:'设备：'+d.name+(sku?'（'+sku+'）':''),style:'font-weight:700;margin-bottom:12px'}));
+  ['1  按设备上的「出水」按钮开始接水','2  接水完成后，按设备上的「结束」按钮','3  结束后系统自动计费，无需其他操作'].forEach(function(s){
+    body.appendChild(el('div',{class:'step',text:s}));});
+  box.appendChild(body);
+  dialog('',box,[{t:'知道了',primary:true}]);
+}
+function pgDeviceMenu(d){
+  var opts=['修改名称',d.pinned?'取消置顶':'置顶','设置设备类型','删除设备'];
+  dialog(d.name,el('div',{},opts.map(function(o,i){
+    return el('button',{class:'opt',text:o,onclick:function(){$('#modal').classList.remove('show');setTimeout(function(){pgDeviceAction(d,i)},50)}});
+  })),[{t:'取消'}]);
+}
+function pgDeviceAction(d,i){
+  if(i===0){var box=el('div');var inp=el('input',{value:d.name||''});box.appendChild(inp);
+    dialog('设备名称',box,[{t:'取消'},{t:'保存',primary:true,fn:function(){var v=inp.value.trim();if(v){d.name=v;save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList()}}}]);}
+  else if(i===1){d.pinned=!d.pinned;save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList()}
+  else if(i===2){var labels=['洗烘','饮水','淋浴','吹风'],vals=[10,8,6,20],cur=vals.indexOf(Number(d.dtype));if(cur<0)cur=1;
+    dialog('设备类型',el('div',{},labels.map(function(l,k){return el('button',{class:'opt',text:(k===cur?'✓ ':'')+l,onclick:function(){
+      d.dtype=vals[k];save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList();$('#modal').classList.remove('show')}})})),[{t:'取消'}]);}
+  else{dialog('删除 '+(d.name||'设备')+'？','仅删除本机快捷入口，不影响账号设备。',[{t:'取消'},{t:'删除',fn:function(){
+    store.pg.devices=store.pg.devices.filter(function(x){return x!==d});save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList()}}])}
+}
+function pgMore(){
+  dialog('胖乖生活 · 更多',el('div',{},[
+    el('button',{class:'opt',text:'支付方式：'+(load('pg_pay','15')==='15'?'支付宝免密（默认）':'自定义通道 '+load('pg_pay','')),onclick:function(){setTimeout(pgPayDialog,50)}}),
+    el('button',{class:'opt',text:'设备诊断',onclick:function(){setTimeout(pgDiag,50)}}),
+    el('button',{class:'opt',text:'退出胖乖登录',onclick:function(){setTimeout(function(){
+      dialog('退出胖乖登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
+        localStorage.removeItem('pg_token');store.pg.token='';render()}}]);},50)}})
+  ]),[{t:'关闭'}]);
+}
+function pgPayDialog(){
+  var cur=load('pg_pay','15');
+  dialog('胖乖默认支付方式',el('div',{},[
+    el('button',{class:'opt',text:(cur==='15'?'✓ ':'')+'支付宝免密（推荐，默认）',onclick:function(){save('pg_pay','15');toast('已设为支付宝免密');$('#modal').classList.remove('show')}}),
+    el('button',{class:'opt',text:'自定义通道 method',onclick:function(){setTimeout(function(){
+      var box=el('div');var inp=el('input',{type:'number',value:cur});box.appendChild(inp);
+      dialog('支付通道 method',box,[{t:'取消'},{t:'保存',primary:true,fn:function(){if(inp.value.trim())save('pg_pay',inp.value.trim())}}]);},50)}})
+  ]),[{t:'取消'}]);
+}
+function pgDiag(){
+  var box=el('div',{style:'font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:50vh;overflow:auto'});
+  box.textContent='（刷新或接水后这里会显示接口原始返回，用于排查）\n\n最近设备：'+load('pg_last_devices','(无)')+'\n\nSKU：'+load('pg_last_skus','(无)');
+  dialog('设备接口诊断',box,[{t:'关闭'}]);
+}
+
+/* ================= 设置页 ================= */
+function settingsPage(){
+  var box=el('div');
+  box.appendChild(el('div',{class:'title-lg',text:'设置'}));
+  box.appendChild(el('div',{class:'space'}));
+  var item=function(title,sub,fn){
+    var c=el('div',{class:'card',style:'cursor:pointer'});
+    c.appendChild(el('div',{text:title,style:'font-weight:700'}));
+    c.appendChild(el('div',{class:'muted',text:sub,style:'margin-top:4px'}));
+    c.onclick=fn;return c;
+  };
+  box.appendChild(item('外观主题',themeName(),function(){
+    var cur=load('theme','light');
+    dialog('外观主题',el('div',{},[
+      el('button',{class:'opt',text:(cur==='light'?'✓ ':'')+'亮色',onclick:function(){setTheme('light');$('#modal').classList.remove('show')}}),
+      el('button',{class:'opt',text:(cur==='dark'?'✓ ':'')+'暗色',onclick:function(){setTheme('dark');$('#modal').classList.remove('show')}}),
+      el('button',{class:'opt',text:(cur==='auto'?'✓ ':'')+'跟随系统',onclick:function(){setTheme('auto');$('#modal').classList.remove('show')}})
+    ]),[{t:'取消'}]);
+  }));
+  box.appendChild(item('检查更新','当前版本 '+VERSION,checkUpdate));
+  box.appendChild(item('关于','版本说明与免责声明',showAbout));
+  $('#main').innerHTML='';$('#main').appendChild(box);
+}
+function themeName(){var t=load('theme','light');return t==='dark'?'暗色':t==='auto'?'跟随系统':'亮色'}
+function setTheme(t){save('theme',t);applyTheme();render();toast('已切换为'+themeName())}
+function applyTheme(){
+  var t=load('theme','light');
+  if(t==='auto')t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  document.documentElement.setAttribute('data-theme',t);
+}
+async function checkUpdate(){
+  var API='https://api.github.com/repos/yin-hush/ShowerLite/releases/latest';
+  toast('正在检查更新…');
+  try{
+    var r=await fetch(API,{headers:{'Accept':'application/vnd.github+json'}});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    var j=await r.json();
+    var tag=j.tag_name||'';
+    var nums=function(s){return(s||'').replace(/^v/i,'').split(/[.\-]/).map(function(x){return parseInt(x)||0})};
+    var a=nums(tag),b=nums(VERSION),n=Math.max(a.length,b.length),newer=false;
+    for(var i=0;i<n;i++){var x=a[i]||0,y=b[i]||0;if(x!==y){newer=x>y;break}}
+    if(!newer){dialog('已是最新版本','当前版本 '+VERSION+'，已是最新。',[{t:'知道了'}]);return}
+    var page='https://github.com/yin-hush/ShowerLite/releases/latest';
+    dialog('发现新版本','当前版本：'+VERSION+'\n最新版本：'+tag+'\n\n网页版请到 GitHub 仓库获取最新文件。',[
+      {t:'取消'},{t:'打开发布页',primary:true,fn:function(){window.open(page,'_blank')}}]);
+  }catch(e){
+    dialog('检查更新失败',(e.message||'网络错误')+'\n\n无法连接 GitHub，请检查网络；国内网络可能需要开启代理（VPN）后重试。',[{t:'知道了'}]);
+  }
+}
+function showAbout(){
+  var msg='校园生活：慧生活798 + 胖乖生活 双模块精简无广告客户端。\n\n'
+    +'慧生活：淋浴/洗烘/吹风/饮水/常用设备；胖乖生活：饮水等设备与历史记录。\n\n'
+    +'非官方项目，凭证仅保存在本机。删除设备只影响本应用快捷入口。\n\n'
+    +'钱包充值等操作请在官方app完成，本APP只作为个人学习工具使用。如有侵权，请联系删除。\n\n'
+    +'本项目仅限个人学习使用，请勿大量分享、传播或用于贩卖等商业用途。\n\n'
+    +'协议参考 life-798 / WaterLite / ilife798 / qiekj 等开源项目。';
+  dialog('校园生活 '+VERSION,msg,[{t:'知道了'}]);
+}
+
+/* ================= 路由与启动 ================= */
+function render(){
+  document.querySelectorAll('.navbtn').forEach(function(b){b.classList.toggle('on',Number(b.dataset.m)===module)});
+  if(module===0){store.hui=store.hui||{token:load('hui_token',''),phone:load('hui_phone',''),devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:load('hui_wallet','')};
+    if(!store.hui.token)huiLogin();else huiHome();}
+  else if(module===1){store.pg=store.pg||{token:load('pg_token',''),phone:load('pg_phone',''),devices:load('pg_devices',[]),balance:load('pg_balance','')};
+    if(!store.pg.token)pgLogin();else pgHome();}
+  else settingsPage();
+}
+document.querySelectorAll('.navbtn').forEach(function(b){b.onclick=function(){module=Number(b.dataset.m);render()}});
+$('#modal').addEventListener('click',function(e){if(e.target===this)this.classList.remove('show')});
+applyTheme();
+VERSION=(document.querySelector('meta[name=apple-mobile-web-app-title]')||{}).content?VERSION:VERSION;
+$('#ver').textContent='v'+VERSION;
+render();
+</script>
+</body>
+</html>

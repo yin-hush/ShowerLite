@@ -125,6 +125,18 @@ order/afterPay/creating  创建后付订单
 
 协议实现参考 GPL-3.0 项目 NcepuJw / WaterLite 与 MIT 项目 life-798 / ilife798。
 
+## 网页版（iPhone / iPad 可用，无需安装）
+
+`web/index.html` 是一个**自包含单文件网页版**，无需服务器、无需开发者账号、无需侧载，功能与 App 基本一致（慧生活 + 胖乖生活双模块、登录、设备列表、出水、支付方式、隐私开关、主题、关于）。三种用法：
+
+1. **GitHub Pages（推荐）**：访问 <https://yin-hush.github.io/ShowerLite/>，Safari 打开后「分享 → 添加到主屏幕」，即有独立图标、全屏运行。
+2. **本地文件**：把 `web/index.html` 存进 iPhone「文件」App，点击用 Safari 打开，再「添加到主屏幕」。完全离线、不走网络托管。
+3. **小码盒等本地网页容器**：把 `index.html` 打成 ZIP 导入，全屏运行。
+
+限制：网页版扫码依赖浏览器摄像头权限，在 `file://` 本地文件模式下可能不可用，此时用「添加 → 手动输入编号」即可；token 存浏览器 localStorage，非系统钥匙串加密，请勿在公用设备登录。
+
+两个服务端均支持 CORS（含 `Origin: null`），因此网页可直接请求官方 API，无需后端代理。
+
 ## 构建
 
 无需本机 Android 环境，推送到 GitHub 后由 Actions 自动构建：
