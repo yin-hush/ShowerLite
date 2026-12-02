@@ -344,10 +344,6 @@ final class PangGuaiPage {
         LinearLayout bar = row();
         bar.setPadding(dp(14), dp(8), dp(14), dp(8));
         bar.setMinimumHeight(dp(54));
-        TextView title = text("胖乖生活", 16, BLUE);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setSingleLine(true);
-        bar.addView(title, new LinearLayout.LayoutParams(-2, dp(46)));
 
         android.widget.HorizontalScrollView btnScroll = new android.widget.HorizontalScrollView(activity);
         btnScroll.setHorizontalScrollBarEnabled(false);
@@ -576,15 +572,39 @@ final class PangGuaiPage {
         android.widget.PopupMenu popup = new android.widget.PopupMenu(activity, anchor);
         popup.getMenu().add("支付方式");
         popup.getMenu().add("查看余额");
+        popup.getMenu().add("设备诊断");
         popup.getMenu().add("退出登录");
         popup.setOnMenuItemClickListener(item -> {
             String t = item.getTitle().toString();
             if (t.equals("支付方式")) showPayMethod();
             else if (t.equals("查看余额")) loadBalance();
+            else if (t.equals("设备诊断")) showDiagnostic();
             else logout();
             return true;
         });
         popup.show();
+    }
+
+    /** 显示最近一次「最近设备」接口原始返回，便于排查拉不到设备的问题。 */
+    private void showDiagnostic() {
+        String raw = PangGuaiApi.lastDevicesRaw;
+        if (raw.isEmpty()) raw = "（尚未请求过设备接口，请先点「刷新」）";
+        if (raw.length() > 1500) raw = raw.substring(0, 1500) + "\n…（已截断）";
+        TextView box = new TextView(activity);
+        box.setText(raw);
+        box.setTextSize(11);
+        box.setTextColor(INK);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        android.widget.ScrollView sv = new android.widget.ScrollView(activity);
+        sv.addView(box);
+        new AlertDialog.Builder(activity).setTitle("设备接口诊断")
+                .setView(sv)
+                .setNeutralButton("复制", (a, w) -> {
+                    ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("diagnostic", PangGuaiApi.lastDevicesRaw));
+                    Toast.makeText(activity, "已复制", Toast.LENGTH_SHORT).show();
+                })
+                .setPositiveButton("关闭", null).show();
     }
 
     private void showPayMethod() {

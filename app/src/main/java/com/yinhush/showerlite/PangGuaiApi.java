@@ -31,17 +31,24 @@ final class PangGuaiApi {
             + "{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-7\"},"
             + "{\"assetId\":\"0\",\"oldPromotionId\":\"0\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"8\"}]";
 
+    /** 最近一次设备列表原始响应，供 App 内诊断展示。 */
+    static String lastDevicesRaw = "";
+
     static final class Result {
         final int code;
         final String msg;
         final JSONObject json;
-        Result(JSONObject j) {
+        final String raw;
+        Result(JSONObject j, String rawText) {
             json = j;
+            raw = rawText == null ? "" : rawText;
             code = j.optInt("code", j.optInt("status", -999));
             msg = j.optString("msg", j.optString("message", ""));
         }
         boolean ok() { return code == 0 || code == 200; }
         JSONObject data() { return json.optJSONObject("data"); }
+        /** data 可能是 JSONObject，也可能是 JSONArray（设备列表就是数组）。 */
+        Object rawData() { return json.opt("data"); }
     }
 
     static final class Device {
@@ -107,7 +114,8 @@ final class PangGuaiApi {
                 String line;
                 while ((line = br.readLine()) != null) sb.append(line);
             }
-            return new Result(new JSONObject(sb.toString()));
+            String bodyText = sb.toString();
+            return new Result(new JSONObject(bodyText), bodyText);
         } finally {
             c.disconnect();
         }
@@ -142,11 +150,12 @@ final class PangGuaiApi {
     /** 最近使用设备（饮水）。 */
     static List<Device> latestUsed(String token) throws Exception {
         Result r = request("goods/latestUsed", f("categoryCode", "5", "token", token), token, false);
+        lastDevicesRaw = r.raw;
         if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "获取设备失败" : r.msg);
         List<Device> out = new ArrayList<>();
-        JSONObject d = r.data();
-        if (d == null) return out;
-        collectDevices(d, out);
+        Object data = r.rawData();   // 服务端返回的是数组，不能用 optJSONObject
+        if (data == null) return out;
+        collectDevices(data, out);
         return out;
     }
 
@@ -154,9 +163,13 @@ final class PangGuaiApi {
         if (node instanceof JSONObject) {
             JSONObject o = (JSONObject) node;
             String goodsId = o.optString("goodsId", "");
+            if (goodsId.isEmpty()) goodsId = o.optString("id", "");
+            if (goodsId.isEmpty()) goodsId = o.optString("deviceId", "");
             if (!goodsId.isEmpty() && !hasDevice(out, goodsId)) {
                 String nm = o.optString("goodsName", "");
-                if (nm.isEmpty()) nm = o.optString("name", "设备");
+                if (nm.isEmpty()) nm = o.optString("deviceName", "");
+                if (nm.isEmpty()) nm = o.optString("name", "");
+                if (nm.isEmpty()) nm = "设备";
                 Device dev = new Device(goodsId, nm, detectType(o));
                 out.add(dev);
             }

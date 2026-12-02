@@ -287,7 +287,7 @@ public class MainActivity extends Activity {
         foreground = true;
         handler.removeCallbacks(ticker);
         handler.post(ticker);
-        if (!pangGuaiMode && !loginPage && !devices.isEmpty()) refresh(false);
+        if (!pangGuaiMode && !settingsMode && !loginPage && !devices.isEmpty()) refresh(false);
         if (pangGuaiMode && pgPage != null) pgPage.onResume();
     }
 
@@ -320,7 +320,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (!foreground) return;
             updateCooldown();
-            if (!pangGuaiMode && !loginPage && !busy && !syncing && !devices.isEmpty()
+            if (!pangGuaiMode && !settingsMode && !loginPage && !busy && !syncing && !devices.isEmpty()
                     && SystemClock.elapsedRealtime() - lastPoll >= 3000) {
                 lastPoll = SystemClock.elapsedRealtime();
                 pollDevices();
@@ -332,8 +332,10 @@ public class MainActivity extends Activity {
     // ===== 双模块容器与底部导航 =====
     private FrameLayout pageHost;      // 承载当前模块的页面
     private View bottomBar;
-    private View huiBtn, pgBtn;
+    private View huiBtn, pgBtn, settingsBtn;
     private boolean pangGuaiMode;      // false=慧生活, true=胖乖生活
+    private boolean settingsMode;      // true=设置页
+    private View settingsView;         // 设置页视图
     private PangGuaiPage pgPage;
 
     /** 建立一次性的外壳：模块区域 + 底部导航。 */
@@ -369,36 +371,45 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(CARD);
         bar.setPadding(dp(8), dp(6), dp(8), dp(6));
-        bar.setWeightSum(2f);
+        bar.setWeightSum(3f);
 
-        huiBtn = moduleButton("慧生活", false);
-        pgBtn = moduleButton("胖乖生活", true);
-        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, dp(50), 1f);
-        lp1.rightMargin = dp(5);
-        bar.addView(huiBtn, lp1);
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, dp(50), 1f);
-        lp2.leftMargin = dp(5);
-        bar.addView(pgBtn, lp2);
+        huiBtn = moduleButton("慧生活", 0);
+        pgBtn = moduleButton("胖乖生活", 1);
+        settingsBtn = moduleButton("设置", 2);
+        bar.addView(huiBtn, navParams(true, false));
+        bar.addView(pgBtn, navParams(true, true));
+        bar.addView(settingsBtn, navParams(false, true));
         return bar;
     }
 
-    private View moduleButton(String label, boolean pangGuai) {
+    private LinearLayout.LayoutParams navParams(boolean leftGap, boolean rightGap) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        if (leftGap) lp.leftMargin = dp(4);
+        if (rightGap) lp.rightMargin = dp(4);
+        return lp;
+    }
+
+    /** which: 0=慧生活 1=胖乖生活 2=设置 */
+    private View moduleButton(String label, final int which) {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER);
-        TextView t = text(label, 13, pangGuai ? BLUE : palette.onPrimary);
+        TextView t = text(label, 13, BLUE);
         t.setTypeface(null, Typeface.BOLD);
         t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
         t.setTag("label");
-        b.addView(t);
-        b.setBackground(shape(pangGuai ? palette.primaryContainer : BLUE, 12));
-        b.setOnClickListener(v -> switchModule(pangGuai));
+        b.addView(t, new LinearLayout.LayoutParams(-1, dp(50)));
+        b.setBackground(shape(palette.primaryContainer, 12));
+        b.setOnClickListener(v -> switchModule(which));
         return b;
     }
 
     private void updateModuleButtons() {
-        setModuleButton(huiBtn, !pangGuaiMode);
-        setModuleButton(pgBtn, pangGuaiMode);
+        int active = settingsMode ? 2 : (pangGuaiMode ? 1 : 0);
+        setModuleButton(huiBtn, active == 0);
+        setModuleButton(pgBtn, active == 1);
+        setModuleButton(settingsBtn, active == 2);
     }
 
     private void setModuleButton(View v, boolean active) {
@@ -407,13 +418,19 @@ public class MainActivity extends Activity {
         v.setBackground(shape(active ? BLUE : palette.primaryContainer, 12));
     }
 
-    private void switchModule(boolean toPangGuai) {
-        if (pangGuaiMode == toPangGuai) return;
+    /** which: 0=慧生活 1=胖乖生活 2=设置 */
+    private void switchModule(int which) {
+        boolean toSettings = which == 2;
+        boolean toPangGuai = which == 1;
+        if (settingsMode == toSettings && pangGuaiMode == toPangGuai) return;
+        settingsMode = toSettings;
         pangGuaiMode = toPangGuai;
         updateModuleButtons();
         if (pangGuaiMode) {
             if (pgPage == null) pgPage = new PangGuaiPage(this, store);
             pgPage.onCreate();
+        } else if (settingsMode) {
+            settingsView = buildSettingsView();
         }
         syncModuleView();
     }
@@ -422,11 +439,51 @@ public class MainActivity extends Activity {
     private void syncModuleView() {
         if (pageHost == null) return;
         pageHost.removeAllViews();
-        View v = pangGuaiMode
-                ? (pgPage != null ? pgPage.getView() : null)
-                : (root != null ? findHuiPage() : null);
+        View v;
+        if (settingsMode) v = settingsView;
+        else if (pangGuaiMode) v = (pgPage != null ? pgPage.getView() : null);
+        else v = (root != null ? findHuiPage() : null);
         if (v != null && v.getParent() == null) pageHost.addView(v, new FrameLayout.LayoutParams(-1, -1));
         updateModuleButtons();
+    }
+
+    /** 设置页：收纳两个模块共用的全局功能。 */
+    private View buildSettingsView() {
+        LinearLayout page = column();
+        page.setBackgroundColor(BG);
+        page.setPadding(dp(20), dp(28), dp(20), dp(24));
+
+        TextView head = text("设置", 22, BLUE);
+        head.setTypeface(null, Typeface.BOLD);
+        page.addView(head);
+        gap(page, 6);
+        page.addView(text("全局功能，对两个模块都生效", 13, GRAY));
+        gap(page, 26);
+
+        page.addView(settingsItem("外观主题", "亮色 / 暗色 / 跟随系统", v -> showThemeDialog()));
+        gap(page, 12);
+        page.addView(settingsItem("检查更新", "当前版本 " + versionName(), v -> checkUpdate()));
+        gap(page, 12);
+        page.addView(settingsItem("关于", "版本说明与免责声明", v -> showAbout()));
+
+        return page;
+    }
+
+    private View settingsItem(String title, String subtitle, View.OnClickListener click) {
+        LinearLayout card = row();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(shape(CARD, 14));
+        LinearLayout col = column();
+        TextView t = text(title, 16, INK);
+        t.setTypeface(null, Typeface.BOLD);
+        col.addView(t);
+        gap(col, 4);
+        col.addView(text(subtitle, 12, GRAY));
+        card.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView arrow = text("›", 22, GRAY);
+        card.addView(arrow);
+        card.setOnClickListener(click);
+        return card;
     }
 
     // 慧生活的页面视图保存在此字段中（showLogin/showHome 会设置）
@@ -728,17 +785,11 @@ public class MainActivity extends Activity {
 
     private void showMoreMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
-        popup.getMenu().add("外观主题");
         popup.getMenu().add("支付方式");
-        popup.getMenu().add("检查更新");
-        popup.getMenu().add("关于");
         popup.getMenu().add("退出登录");
         popup.setOnMenuItemClickListener(item -> {
             String title = item.getTitle().toString();
-            if (title.equals("外观主题")) showThemeDialog();
-            else if (title.equals("支付方式")) showHuiPayDialog();
-            else if (title.equals("检查更新")) checkUpdate();
-            else if (title.equals("关于")) showAbout();
+            if (title.equals("支付方式")) showHuiPayDialog();
             else logout();
             return true;
         });
@@ -794,6 +845,7 @@ public class MainActivity extends Activity {
         if (wasLogin) showLogin();
         else showHome();
         if (pgPage != null) pgPage.applyTheme();
+        if (settingsMode) settingsView = buildSettingsView();
         updateModuleButtons();
         syncModuleView();
     }
@@ -809,9 +861,10 @@ public class MainActivity extends Activity {
     private void showAbout() {
         new AlertDialog.Builder(this)
                 .setTitle("校园生活 " + versionName())
-                .setMessage("慧生活798 精简无广告客户端：淋浴/洗烘/吹风/饮水/水表与常用设备，支持扫码添加。\n\n"
+                .setMessage("校园生活：慧生活798 + 胖乖生活 双模块精简无广告客户端。\n\n"
+                        + "慧生活：淋浴/洗烘/吹风/饮水/常用设备；胖乖生活：饮水等设备与历史记录。支持扫码添加。\n\n"
                         + "非官方项目，凭证加密保存在本机。删除设备只影响本应用快捷入口。\n\n"
-                        + "协议参考 life-798 / WaterLite / ilife798 等开源项目。")
+                        + "协议参考 life-798 / WaterLite / ilife798 / qiekj 等开源项目。")
                 .setPositiveButton("知道了", null)
                 .show();
     }
