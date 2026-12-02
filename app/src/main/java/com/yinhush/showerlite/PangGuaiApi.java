@@ -218,15 +218,15 @@ final class PangGuaiApi {
             String v = o.optString(k, "");
             if (!v.isEmpty()) return v;
         }
-        // 数值型状态：0/1=空闲 2=使用中 3=离线（常见约定）
+        // 数值型状态：实测 workStatus 10=空闲 20=使用中（兼容 0/1/2/3 常见约定）
         for (String k : new String[]{"workStatus", "status", "state", "deviceStatus"}) {
             String v = o.optString(k, "");
             if (v.isEmpty()) continue;
-            if (v.equals("0") || v.equals("1") || v.equalsIgnoreCase("idle")
+            if (v.equals("10") || v.equals("0") || v.equals("1") || v.equalsIgnoreCase("idle")
                     || v.equalsIgnoreCase("free") || v.equals("空闲")) return "空闲";
-            if (v.equals("2") || v.equalsIgnoreCase("busy") || v.equalsIgnoreCase("using")
+            if (v.equals("20") || v.equals("2") || v.equalsIgnoreCase("busy") || v.equalsIgnoreCase("using")
                     || v.equals("使用中") || v.equals("工作中")) return "使用中";
-            if (v.equals("3") || v.equalsIgnoreCase("offline") || v.equals("离线")) return "离线";
+            if (v.equals("30") || v.equals("3") || v.equalsIgnoreCase("offline") || v.equals("离线")) return "离线";
             return v;   // 其它原样显示
         }
         return "";

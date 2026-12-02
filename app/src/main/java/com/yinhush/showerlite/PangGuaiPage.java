@@ -40,6 +40,7 @@ final class PangGuaiPage {
     private final Store store;
     private final PangGuaiApi api = new PangGuaiApi();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService orderWorker = Executors.newSingleThreadExecutor();
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     private AppPalette palette;
@@ -181,6 +182,7 @@ final class PangGuaiPage {
     void destroy() {
         generation++;
         worker.shutdownNow();
+        orderWorker.shutdownNow();
         handler.removeCallbacksAndMessages(null);
     }
 
@@ -861,6 +863,7 @@ final class PangGuaiPage {
 
     private void doStart(final String t, final PangGuaiApi.Device device, final String method,
                          final String skuId, final String skuName) {
+        // 只做解锁前置步骤，尽快完成并释放 busy，避免解锁后界面卡顿
         job(() -> {
             String imei = PangGuaiApi.imei(t, device.goodsId);
             try { PangGuaiApi.useIntegral(t); } catch (Exception ignored) {}
@@ -868,24 +871,31 @@ final class PangGuaiPage {
             if (!imei.isEmpty()) {
                 try { PangGuaiApi.checkLocation(t, imei); } catch (Exception ignored) {}
             }
-            PangGuaiApi.Unlock u = PangGuaiApi.unlock(t, skuId);
-            handler.post(() -> showUnlockSuccess(device, skuName));
-            // 等待使用结束，最多约 5 分钟
-            String finalOrder = u.orderNo;
-            for (int i = 0; i < 300; i++) {
-                Thread.sleep(1000);
-                PangGuaiApi.Sync s = PangGuaiApi.sync(t, skuId);
-                if (s.workStatus != 2) {
-                    if (!s.identify.isEmpty()) finalOrder = s.identify;
-                    break;
-                }
-            }
-            String orderId = PangGuaiApi.createAfterPay(t, finalOrder);
-            return "已启动接水，订单 " + finalOrder + (orderId.isEmpty() ? "" : " / " + orderId);
-        }, result -> {
-            setMessage(result, false);
-            Toast.makeText(activity, "接水完成", Toast.LENGTH_LONG).show();
+            return PangGuaiApi.unlock(t, skuId);
+        }, u -> {
+            // 解锁成功：立即提示 + 刷新状态，界面恢复可操作
+            showUnlockSuccess(device, skuName);
+            setMessage("已解锁，结束后将自动计费", false);
             loadDevices(true);
+            // 订单轮询计费放到独立线程，不占用 busy，不阻塞界面
+            final int epoch = generation;
+            orderWorker.execute(() -> {
+                try {
+                    String finalOrder = u.orderNo;
+                    for (int i = 0; i < 300; i++) {
+                        Thread.sleep(1000);
+                        PangGuaiApi.Sync s = PangGuaiApi.sync(t, skuId);
+                        if (s.workStatus != 2 && s.workStatus != 20) {
+                            if (!s.identify.isEmpty()) finalOrder = s.identify;
+                            break;
+                        }
+                    }
+                    PangGuaiApi.createAfterPay(t, finalOrder);
+                    if (epoch == generation) {
+                        handler.post(() -> setMessage("本次用水已计费，订单 " + finalOrder, false));
+                    }
+                } catch (Exception ignored) {}
+            });
         }, e -> setMessage(safeError(e), true));
     }
 }
