@@ -20,6 +20,23 @@ final class Device {
 
     boolean isShower() { return dtype == 6; }
 
+    /** 798 设备类型：5 水表 / 6 淋浴 / 8 直饮水 / 10 洗烘 / 20 吹风。 */
+    static String typeName(int dtype) {
+        switch (dtype) {
+            case 5: return "水表";
+            case 6: return "淋浴";
+            case 8: return "直饮水";
+            case 10: return "洗烘";
+            case 20: return "吹风";
+            default: return "设备";
+        }
+    }
+
+    String typeName() { return typeName(dtype); }
+
+    /** 简单设备（水表/淋浴/直饮水）无运行模式，启动无需选项。 */
+    static boolean simple(int dtype) { return dtype == 5 || dtype == 6 || dtype == 8; }
+
     JSONObject json() throws Exception {
         return new JSONObject()
                 .put("id", id)

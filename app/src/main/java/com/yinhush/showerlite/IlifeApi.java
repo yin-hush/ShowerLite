@@ -157,6 +157,16 @@ final class IlifeApi {
         return request("GET", "/ui/app/dev/status?did=" + enc(did) + "&more=false&promo=false", null, token);
     }
 
+    /** 扫码后把二维码 id 换成设备编号。 */
+    static Result qrUse(String token, String id) throws Exception {
+        return request("GET", "/qr/use?id=" + enc(id), null, token);
+    }
+
+    /** 启动前获取设备可选项（模式/通道/货道）。 */
+    static Result statusOptions(String token, String did) throws Exception {
+        return request("GET", "/ui/app/dev/status?did=" + enc(did) + "&more=true&promo=false", null, token);
+    }
+
     /** 启动前允许积分支付；失败不影响出水。 */
     static Result enableScorePayment(String token) {
         try {
@@ -167,8 +177,12 @@ final class IlifeApi {
     }
 
     static Result start(String token, String did, int ptype) throws Exception {
+        return start(token, did, ptype, "");
+    }
+
+    static Result start(String token, String did, int ptype, String args) throws Exception {
         String path = "/dev/start?did=" + enc(did) + "&upgrade=true&ptype=" + ptype
-                + "&rcp=false&cnt=1&args=";
+                + "&rcp=false&cnt=1&args=" + URLEncoder.encode(args == null ? "" : args, "UTF-8");
         return request("GET", path, null, token);
     }
 
@@ -178,6 +192,76 @@ final class IlifeApi {
 
     static Result favorite(String token, String did, boolean remove) throws Exception {
         return request("GET", "/dev/favo?did=" + enc(did) + "&remove=" + (remove ? "1" : "0"), null, token);
+    }
+
+    /** 从 /qr/use 响应里取设备编号；type=3/8 为设备/门锁。 */
+    static String resolveQrDeviceId(Result r) {
+        try {
+            JSONObject data = r.data();
+            int type = data.optJSONObject("qr") == null ? -1 : data.getJSONObject("qr").optInt("type", -1);
+            if (type != 3 && type != 8) return "";
+            JSONObject dev = data.optJSONObject("dev");
+            return dev == null ? "" : dev.optString("id", "");
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    static final class Option {
+        final int mode;
+        final String name;
+        Option(int mode, String name) { this.mode = mode; this.name = name; }
+    }
+
+    static final class Options {
+        final java.util.List<Option> parts = new java.util.ArrayList<>();
+        int subCount = 0;
+        final java.util.List<String> goods = new java.util.ArrayList<>();
+        boolean empty() { return parts.isEmpty() && subCount <= 1; }
+    }
+
+    /** 解析 bm.parts / subs / gs.items 为启动选项。 */
+    static Options parseOptions(Result r) {
+        Options o = new Options();
+        try {
+            JSONObject device = r.data().optJSONObject("device");
+            if (device == null) return o;
+            org.json.JSONArray parts = device.optJSONObject("bm") == null ? null
+                    : device.getJSONObject("bm").optJSONArray("parts");
+            if (parts != null) {
+                for (int i = 0; i < parts.length(); i++) {
+                    JSONObject p = parts.getJSONObject(i);
+                    o.parts.add(new Option(p.optInt("mode", 0),
+                            p.optString("name", "模式" + (i + 1))));
+                }
+            }
+            org.json.JSONArray subs = device.optJSONArray("subs");
+            o.subCount = subs == null ? 0 : subs.length();
+            org.json.JSONArray items = device.optJSONObject("gs") == null ? null
+                    : device.getJSONObject("gs").optJSONArray("items");
+            if (items != null) {
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject g = items.getJSONObject(i);
+                    o.goods.add("{\"pos\":" + g.optInt("pos", 0) + ",\"out\":" + g.optInt("out", 0) + "}");
+                }
+            }
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    /** 按 ilife798 的规则组装 /dev/start 的 args。 */
+    static String buildArgs(Options o, int index) {
+        if (!o.parts.isEmpty()) {
+            if (index < 0 || index >= o.parts.size()) return "";
+            StringBuilder sb = new StringBuilder("{\"mode\":").append(o.parts.get(index).mode).append(",\"ext\":[");
+            for (int i = 0; i < o.goods.size(); i++) {
+                if (i > 0) sb.append(",");
+                sb.append(o.goods.get(i));
+            }
+            return sb.append("]}").toString();
+        }
+        if (o.subCount > 1) return "{\"pos\":" + index + ",\"mode\":null}";
+        return "";
     }
 
     static int statusValue(Result r) throws Exception {

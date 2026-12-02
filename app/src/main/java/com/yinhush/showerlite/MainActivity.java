@@ -70,7 +70,10 @@ public class MainActivity extends Activity {
 
     private int generation, captchaGeneration;
     private boolean busy, foreground, loginPage, syncing;
-    private boolean showerTab = true;
+    // 页签：0 淋浴 / 1 洗烘 / 2 吹风 / 3 饮水 / 4 常用设备（全部）
+    private static final int[] TAB_DTYPES = {6, 10, 20, 8, 0};
+    private static final String[] TAB_LABELS = {"淋浴", "洗烘", "吹风", "饮水", "常用设备"};
+    private int activeTab = 0;
     private long lastPoll;
     private String captchaKey = "";
     private boolean captchaReady;
@@ -82,8 +85,7 @@ public class MainActivity extends Activity {
     private ImageView captchaImage;
     private LinearLayout deviceList;
     private View emptyView;
-    private View tabShower, tabAll;
-    private TextView tabShowerText, tabAllText;
+    private final java.util.List<View> tabViews = new java.util.ArrayList<>();
     private Button refreshButton;
     private AlertDialog addDialog;
     private DownloadManager downloadManager;
@@ -182,6 +184,35 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, "已复制，可发给我排查", Toast.LENGTH_SHORT).show();
                 })
                 .show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != 30 || res != RESULT_OK || data == null || loginPage) return;
+        String code = data.getStringExtra(ScanActivity.EXTRA_CODE);
+        if (code == null || code.trim().isEmpty()) return;
+        final DeviceIdParser.Qr parsed = DeviceIdParser.parseOfficial(code);
+        if (!parsed.deviceId.isEmpty()) {
+            addDialog(parsed.deviceId);
+        } else if (!parsed.qrId.isEmpty()) {
+            final String t = token;
+            setMessage("正在识别二维码…", false);
+            job(() -> {
+                IlifeApi.Result r = api.qrUse(t, parsed.qrId);
+                r.require();
+                return api.resolveQrDeviceId(r);
+            }, did -> {
+                if (did.isEmpty()) {
+                    setMessage("二维码中未找到设备，请手动输入编号", true);
+                } else {
+                    addDialog(did);
+                }
+            }, e -> setMessage("识别失败：" + safeError(e), true));
+        } else {
+            setMessage("无法识别该二维码，请手动输入设备编号", true);
+            addDialog(code);
+        }
     }
 
     private void registerDownloadReceiver() {
@@ -526,6 +557,17 @@ public class MainActivity extends Activity {
         bar.addView(app, new LinearLayout.LayoutParams(0, dp(46), 1));
         refreshButton = button("刷新", false, v -> refresh(false));
         bar.addView(refreshButton);
+        Button scan = button("扫一扫", false, v -> {
+            if (busy) return;
+            try {
+                startActivityForResult(new Intent(this, ScanActivity.class), 30);
+            } catch (Exception e) {
+                Toast.makeText(this, "无法打开扫码：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(46));
+        sp.leftMargin = dp(8);
+        bar.addView(scan, sp);
         Button add = button("添加", false, v -> { if (!busy) addDialog(""); });
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, dp(46));
         ap.leftMargin = dp(8);
@@ -547,11 +589,14 @@ public class MainActivity extends Activity {
         page.addView(notice);
         gap(page, 10);
 
+        android.widget.HorizontalScrollView tabScroll = new android.widget.HorizontalScrollView(this);
+        tabScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs = row();
         tabs.setPadding(dp(16), 0, dp(16), 0);
-        tabShower = tab(tabs, "淋浴", true);
-        tabAll = tab(tabs, "常用设备", false);
-        page.addView(tabs);
+        tabViews.clear();
+        for (int i = 0; i < TAB_LABELS.length; i++) tabViews.add(tab(tabs, TAB_LABELS[i], i == activeTab, i));
+        tabScroll.addView(tabs);
+        page.addView(tabScroll);
         gap(page, 8);
 
         ScrollView scroll = new ScrollView(this);
@@ -596,7 +641,7 @@ public class MainActivity extends Activity {
     private void showAbout() {
         new AlertDialog.Builder(this)
                 .setTitle("淋浴助手 " + versionName())
-                .setMessage("慧生活798 精简无广告客户端，仅保留淋浴与常用设备。\n\n"
+                .setMessage("慧生活798 精简无广告客户端：淋浴/洗烘/吹风/饮水/水表与常用设备，支持扫码添加。\n\n"
                         + "非官方项目，凭证加密保存在本机。删除设备只影响本应用快捷入口。\n\n"
                         + "协议参考 life-798 / WaterLite / ilife798 等开源项目。")
                 .setPositiveButton("知道了", null)
@@ -657,24 +702,27 @@ public class MainActivity extends Activity {
         }, e -> setMessage("检查更新失败：" + safeError(e), true));
     }
 
-    private View tab(LinearLayout parent, String label, boolean active) {
-        TextView v = text(label, 15, active ? Color.WHITE : BLUE);
+    private View tab(LinearLayout parent, String label, boolean active, final int index) {
+        TextView v = text(label, 14, active ? Color.WHITE : BLUE);
         v.setGravity(Gravity.CENTER);
         v.setTypeface(null, Typeface.BOLD);
         v.setPadding(dp(14), dp(9), dp(14), dp(9));
         v.setBackground(shape(active ? BLUE : 0xFFE3F2FD, 18));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
         if (parent.getChildCount() > 0) lp.leftMargin = dp(8);
         parent.addView(v, lp);
-        v.setOnClickListener(x -> {
-            showerTab = label.equals("淋浴");
-            tabShower.setBackground(shape(showerTab ? BLUE : 0xFFE3F2FD, 18));
-            tabAll.setBackground(shape(showerTab ? 0xFFE3F2FD : BLUE, 18));
-            ((TextView) tabShower).setTextColor(showerTab ? Color.WHITE : BLUE);
-            ((TextView) tabAll).setTextColor(showerTab ? BLUE : Color.WHITE);
-            renderDevices();
-        });
+        v.setOnClickListener(x -> selectTab(index));
         return v;
+    }
+
+    private void selectTab(int index) {
+        activeTab = index;
+        for (int i = 0; i < tabViews.size(); i++) {
+            boolean on = i == index;
+            tabViews.get(i).setBackground(shape(on ? BLUE : 0xFFE3F2FD, 18));
+            ((TextView) tabViews.get(i)).setTextColor(on ? Color.WHITE : BLUE);
+        }
+        renderDevices();
     }
 
     private View emptyCard() {
@@ -687,7 +735,7 @@ public class MainActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         box.addView(t);
         gap(box, 8);
-        TextView s = text("点击右上角「添加」输入设备编号\n或先到慧生活798收藏设备后刷新", 13, GRAY);
+        TextView s = text("点击右上角「扫一扫」或「添加」\n也可先到慧生活798收藏设备后刷新", 13, GRAY);
         s.setGravity(Gravity.CENTER);
         box.addView(s);
         return box;
@@ -699,7 +747,8 @@ public class MainActivity extends Activity {
         setText(balanceLabel, wallet.isEmpty() ? "" : "钱包：" + wallet);
         setText(notice, message);
         List<Device> shown = new ArrayList<>();
-        for (Device d : devices) if (!showerTab || d.isShower()) shown.add(d);
+        int filter = TAB_DTYPES[activeTab];
+        for (Device d : devices) if (filter == 0 || d.dtype == filter) shown.add(d);
         Collections.sort(shown, (a, b) -> {
             if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
             return a.name.compareTo(b.name);
@@ -730,13 +779,14 @@ public class MainActivity extends Activity {
         card.addView(head);
         gap(card, 6);
 
-        TextView sub = text("编号 " + d.id + "  ·  " + state(d), 12, GRAY);
+        TextView sub = text(d.typeName() + "  ·  编号 " + d.id + "  ·  " + state(d), 12, GRAY);
         sub.setMaxLines(1);
         card.addView(sub);
         gap(card, 12);
 
         LinearLayout actions = row();
-        Button control = button(d.running ? "停止淋浴" : "开始淋浴", true, v -> control(d, !d.running));
+        String verb = d.typeName();
+        Button control = button(d.running ? "停止" + verb : "开始" + verb, true, v -> control(d, !d.running));
         control.setEnabled(!busy);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(44), 1);
         actions.addView(control, cp);
@@ -761,16 +811,11 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(d.name)
                 .setItems(new String[]{"修改名称", d.pinned ? "取消置顶" : "置顶",
-                                d.isShower() ? "取消淋浴标记" : "标记为淋浴", "删除设备", "复制编号"},
+                                "设置设备类型", "删除设备", "复制编号"},
                         (a, n) -> {
                             if (n == 0) rename(d);
                             else if (n == 1) { d.pinned = !d.pinned; save(); renderDevices(); }
-                            else if (n == 2) {
-                                d.dtype = d.isShower() ? 0 : 6;
-                                save();
-                                renderDevices();
-                                Toast.makeText(this, d.isShower() ? "已标记为淋浴设备" : "已取消标记", Toast.LENGTH_SHORT).show();
-                            }
+                            else if (n == 2) chooseType(d);
                             else if (n == 3) remove(d);
                             else {
                                 ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -779,6 +824,18 @@ public class MainActivity extends Activity {
                             }
                         })
                 .show();
+    }
+
+    private void chooseType(Device d) {
+        final int[] dtypes = {6, 10, 20, 8, 5, 0};
+        String[] labels = {"淋浴", "洗烘", "吹风", "直饮水", "水表", "其它"};
+        new AlertDialog.Builder(this).setTitle("设置「" + d.name + "」的类型")
+                .setItems(labels, (a, n) -> {
+                    d.dtype = dtypes[n];
+                    save();
+                    renderDevices();
+                    Toast.makeText(this, "已设为" + labels[n], Toast.LENGTH_SHORT).show();
+                }).show();
     }
 
     private void rename(Device d) {
@@ -843,6 +900,9 @@ public class MainActivity extends Activity {
                 int value = IlifeApi.statusValue(status);
                 JSONObject dev = status.data().optJSONObject("device");
                 int dtype = dev == null ? 0 : dev.optInt("dtype", 0);
+                if (dtype == 0 && dev != null && dev.optJSONObject("bm") != null) {
+                    dtype = dev.getJSONObject("bm").optInt("dtype", 0);
+                }
                 Device d = new Device(did, label.isEmpty() ? api.deviceName(status) : label);
                 d.dtype = dtype;
                 d.acceptStatus(value);
@@ -982,7 +1042,7 @@ public class MainActivity extends Activity {
                 if (old.id.equals(n.id)) {
                     n.pinned = old.pinned;
                     if (!old.name.isEmpty()) n.name = old.name;
-                    if (n.dtype == 0 || old.dtype == 6) n.dtype = old.dtype;
+                    if (n.dtype == 0) n.dtype = old.dtype;
                     break;
                 }
             }
@@ -1036,27 +1096,62 @@ public class MainActivity extends Activity {
 
     private void control(Device d, boolean start) {
         if (busy) return;
+        if (start && !Device.simple(d.dtype)) {
+            // 洗烘/吹风等有模式或通道，先拉选项让用户挑
+            final String t = token;
+            setMessage("正在读取设备选项…", false);
+            job(() -> IlifeApi.parseOptions(api.statusOptions(t, d.id)),
+                    options -> {
+                        if (options.empty()) {
+                            doControl(d, true, "");
+                        } else {
+                            showOptionDialog(d, options);
+                        }
+                    },
+                    e -> doControl(d, true, ""));
+            return;
+        }
+        doControl(d, start, "");
+    }
+
+    private void showOptionDialog(final Device d, final IlifeApi.Options options) {
+        String[] labels;
+        if (!options.parts.isEmpty()) {
+            labels = new String[options.parts.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = options.parts.get(i).name;
+        } else {
+            labels = new String[options.subCount];
+            for (int i = 0; i < labels.length; i++) labels[i] = "通道 " + (i + 1);
+        }
+        new AlertDialog.Builder(this).setTitle("选择" + d.typeName() + "模式")
+                .setItems(labels, (a, n) -> doControl(d, true, IlifeApi.buildArgs(options, n)))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void doControl(Device d, boolean start, final String args) {
+        if (busy) return;
         final String t = token;
         final boolean was = d.running;
         final long previousStart = d.ownStart;
         d.running = start;
         d.ownStart = start ? System.currentTimeMillis() : 0;
         d.status = start ? 0 : 99;
-        setMessage(start ? "正在开启淋浴…" : "正在结束…", false);
+        setMessage(start ? "正在开启" + d.typeName() + "…" : "正在结束…", false);
         renderDevices();
         job(() -> {
             if (start) {
                 api.enableScorePayment(t);
-                IlifeApi.Result first = api.start(t, d.id, 91);
+                IlifeApi.Result first = api.start(t, d.id, 91, args);
                 if (first.ok()) return first;
                 if (first.expired() || first.code == -88 || first.code == -87 || first.code == -52) return first;
-                return api.start(t, d.id, 21);
+                return api.start(t, d.id, 21, args);
             }
             return api.end(t, d.id);
         }, r -> {
             d.checkedAt = System.currentTimeMillis();
             lastPoll = SystemClock.elapsedRealtime();
-            setMessage(start ? "已开启，请淋浴" : "已结束", false);
+            setMessage(start ? "已开启" + d.typeName() : "已结束", false);
             save();
             renderDevices();
         }, e -> {
