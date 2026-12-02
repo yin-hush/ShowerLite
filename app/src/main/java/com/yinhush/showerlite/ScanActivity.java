@@ -49,10 +49,8 @@ import java.util.concurrent.Executors;
 @SuppressWarnings("deprecation")
 public class ScanActivity extends Activity implements SurfaceHolder.Callback, Camera.PreviewCallback {
     public static final String EXTRA_CODE = "code";
-    private static final int BLUE = 0xFF1976D2;
-    private static final int INK = 0xFF1A1C1E;
-    private static final int GRAY = 0xFF6B7280;
-    private static final int BG = 0xFFF5F8FC;
+    private AppPalette palette;
+    private int BLUE, INK, BG;
     private static final int REQ_CAMERA = 20;
 
     private Camera camera;
@@ -73,7 +71,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(14);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(palette.onPrimary);
         b.setPadding(dp(18), 0, dp(18), 0);
         GradientDrawable fill = new GradientDrawable();
         fill.setColor(BLUE);
@@ -85,6 +83,11 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
 
     @Override
     protected void onCreate(Bundle state) {
+        palette = AppPalette.from(this);
+        setTheme(palette.dark ? R.style.AppThemeDark : R.style.AppTheme);
+        BLUE = palette.primary;
+        INK = palette.text;
+        BG = palette.background;
         super.onCreate(state);
         Map<DecodeHintType, Object> hints = new EnumMap<>(DecodeHintType.class);
         hints.put(DecodeHintType.POSSIBLE_FORMATS, Collections.singletonList(BarcodeFormat.QR_CODE));
@@ -106,7 +109,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setPadding(dp(20), dp(16), dp(20), dp(20));
-        top.setBackgroundColor(Color.WHITE);
+        top.setBackgroundColor(palette.surface);
         Button back = button("返回");
         back.setOnClickListener(v -> finish());
         top.addView(back, new LinearLayout.LayoutParams(dp(88), dp(44)));

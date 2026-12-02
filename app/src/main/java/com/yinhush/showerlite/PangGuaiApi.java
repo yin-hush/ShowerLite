@@ -1,0 +1,250 @@
+package com.yinhush.showerlite;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 胖乖生活（qiekj）饮水协议。
+ * 全部为表单 POST，token 放 header，无签名。
+ * 参考：github.com/3ryng1um/qiekj 与 github.com/wzs0512/qiekj-android
+ */
+final class PangGuaiApi {
+    private static final String BASE = "https://userapi.qiekj.com/";
+    private static final String VERSION = "1.59.3";
+    private static final String UA = "okhttp/3.14.9";
+    private static final String CONTENT_TYPE = "application/x-www-form-urlencoded;charset=UTF-8";
+    // 促销组合：小票(-6)、小票(-7)、积分(8) 抵扣
+    private static final String PROMOTIONS =
+            "[{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-6\"},"
+            + "{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-7\"},"
+            + "{\"assetId\":\"0\",\"oldPromotionId\":\"0\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"8\"}]";
+
+    static final class Result {
+        final int code;
+        final String msg;
+        final JSONObject json;
+        Result(JSONObject j) {
+            json = j;
+            code = j.optInt("code", j.optInt("status", -999));
+            msg = j.optString("msg", j.optString("message", ""));
+        }
+        boolean ok() { return code == 0 || code == 200; }
+        JSONObject data() { return json.optJSONObject("data"); }
+    }
+
+    static final class Device {
+        final String goodsId;
+        final String name;
+        Device(String id, String name) { this.goodsId = id; this.name = name; }
+    }
+
+    static final class Unlock {
+        final String msgId, orderNo;
+        Unlock(String msgId, String orderNo) { this.msgId = msgId; this.orderNo = orderNo; }
+    }
+
+    static final class Sync {
+        final int workStatus;
+        final String identify;
+        Sync(int workStatus, String identify) { this.workStatus = workStatus; this.identify = identify; }
+    }
+
+    private PangGuaiApi() {}
+
+    private static Result request(String path, Map<String, String> fields, String token, boolean loginApi)
+            throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(BASE + path).openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("Version", VERSION);
+            c.setRequestProperty("channel", loginApi ? "android_app" : "channel");
+            c.setRequestProperty("phoneBrand", "Redmi");
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Content-Type", CONTENT_TYPE);
+            c.setRequestProperty("timestamp", String.valueOf(System.currentTimeMillis()));
+            c.setRequestProperty("Host", "userapi.qiekj.com");
+            c.setRequestProperty("Connection", "Keep-Alive");
+            if (token != null && !token.isEmpty()) {
+                c.setRequestProperty("token", token);
+                c.setRequestProperty("Authorization", token);
+            }
+            StringBuilder body = new StringBuilder();
+            for (Map.Entry<String, String> e : fields.entrySet()) {
+                if (body.length() > 0) body.append("&");
+                body.append(URLEncoder.encode(e.getKey(), "UTF-8")).append("=")
+                        .append(URLEncoder.encode(e.getValue() == null ? "" : e.getValue(), "UTF-8"));
+            }
+            c.setDoOutput(true);
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int http = c.getResponseCode();
+            if (http < 200 || http >= 300) throw new Exception("服务暂不可用（HTTP " + http + "）");
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            return new Result(new JSONObject(sb.toString()));
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static Map<String, String> f(Object... kv) {
+        Map<String, String> m = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], String.valueOf(kv[i + 1]));
+        return m;
+    }
+
+    static Result sendCode(String phone) throws Exception {
+        return request("common/sms/sendCode", f("phone", phone, "template", "reg"), "", true);
+    }
+
+    static Result login(String phone, String code) throws Exception {
+        return request("user/reg", f("channel", "android_app", "phone", phone, "verify", code), "", true);
+    }
+
+    static String token(Result r) throws Exception {
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "登录失败（" + r.code + "）" : r.msg);
+        JSONObject d = r.data();
+        String t = d == null ? "" : d.optString("token", "");
+        if (t.isEmpty()) throw new Exception("登录成功但未返回 token");
+        return t;
+    }
+
+    static Result balance(String token) throws Exception {
+        return request("user/balance", f("token", token), token, false);
+    }
+
+    /** 最近使用设备（饮水）。 */
+    static List<Device> latestUsed(String token) throws Exception {
+        Result r = request("goods/latestUsed", f("categoryCode", "5", "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "获取设备失败" : r.msg);
+        List<Device> out = new ArrayList<>();
+        JSONObject d = r.data();
+        if (d == null) return out;
+        collectDevices(d, out);
+        return out;
+    }
+
+    private static void collectDevices(Object node, List<Device> out) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            String goodsId = o.optString("goodsId", "");
+            if (!goodsId.isEmpty() && !hasDevice(out, goodsId)) {
+                out.add(new Device(goodsId, o.optString("goodsName", "饮水设备")));
+            }
+            for (String k : o.keySet()) {
+                try { collectDevices(o.get(k), out); } catch (Exception ignored) {}
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                try { collectDevices(a.get(i), out); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private static boolean hasDevice(List<Device> list, String id) {
+        for (Device d : list) if (d.goodsId.equals(id)) return true;
+        return false;
+    }
+
+    static String skuId(String token, String goodsId) throws Exception {
+        Result r = request("goods/normal/skus", f("goodsId", goodsId, "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "获取SKU失败" : r.msg);
+        JSONObject d = r.data();
+        JSONArray a = d == null ? null : d.optJSONArray("data");
+        if (a != null && a.length() > 0) {
+            String sku = a.getJSONObject(0).optString("skuId", "");
+            if (!sku.isEmpty()) return sku;
+        }
+        if (d != null) {
+            JSONArray arr = d.optJSONArray("skus");
+            if (arr != null && arr.length() > 0) return arr.getJSONObject(0).optString("skuId", "");
+        }
+        throw new Exception("未获取到 skuId");
+    }
+
+    static String imei(String token, String goodsId) throws Exception {
+        Result r = request("goods/normal/details", f("goodsId", goodsId, "token", token), token, false);
+        if (!r.ok()) return "";
+        JSONObject d = r.data();
+        return d == null ? "" : d.optString("imei", "");
+    }
+
+    static void useIntegral(String token) throws Exception {
+        Result r = request("userIntegral/checkUserIsRisk", f("token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "积分检查失败" : r.msg);
+    }
+
+    /** 开通后付通道。method 决定支付方式：15=支付宝免密（默认），其它值可切换。 */
+    static void addPayChannel(String token, String method) throws Exception {
+        Result r = request("payChannelRoute/addUserAfterPayChannel",
+                f("method", method, "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "开通支付通道失败" : r.msg);
+    }
+
+    static void checkLocation(String token, String imei) throws Exception {
+        Result r = request("orderRisk/isCheckLocation",
+                f("categoryCode", "04", "imei", imei, "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "位置校验失败" : r.msg);
+    }
+
+    static Unlock unlock(String token, String skuId) throws Exception {
+        Result r = request("goods/water/unlock",
+                f("skuId", skuId, "promotions", PROMOTIONS, "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "启动失败" : r.msg);
+        JSONObject d = r.data();
+        if (d == null) throw new Exception("启动响应异常");
+        return new Unlock(d.optString("msgId", ""), d.optString("orderNo", ""));
+    }
+
+    static Sync sync(String token, String skuId) throws Exception {
+        Result r = request("goods/water/sync", f("skuId", skuId, "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "状态查询失败" : r.msg);
+        JSONObject d = r.data();
+        if (d == null) throw new Exception("状态响应异常");
+        return new Sync(d.optInt("workStatus", -1), d.optString("identify", ""));
+    }
+
+    static String createAfterPay(String token, String orderNo) throws Exception {
+        Result r = request("order/afterPay/creating", f("orderNo", orderNo, "token", token), token, false);
+        if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "创建订单失败" : r.msg);
+        JSONObject d = r.data();
+        return d == null ? "" : d.optString("orderId", "");
+    }
+
+    /** 扫码内容解析：从二维码文本中提取 goodsId / skuId。 */
+    static String parseScan(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.matches("\\d{6,}")) return s;
+        String[] keys = {"goodsId", "goods_id", "skuId", "sku_id", "id"};
+        for (String k : keys) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("[?&]" + k + "=([A-Za-z0-9_\\-]+)").matcher(s);
+            if (m.find()) return m.group(1);
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("/([A-Za-z0-9_\\-]{10,})$").matcher(s);
+        if (m.find()) return m.group(1);
+        return "";
+    }
+}

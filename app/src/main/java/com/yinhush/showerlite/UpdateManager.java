@@ -101,7 +101,7 @@ final class UpdateManager {
         DownloadManager dm = (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
         if (dm == null) throw new IllegalStateException("下载服务不可用");
         DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-        req.setTitle("淋浴助手更新");
+        req.setTitle("校园生活更新");
         req.setDescription(name);
         req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
         req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);

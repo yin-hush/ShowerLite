@@ -53,13 +53,8 @@ import java.util.function.Consumer;
 
 /** 淋浴助手：只保留淋浴控制与常用设备，去掉官方 App 的广告和积分任务。 */
 public class MainActivity extends Activity {
-    private static final int BLUE = 0xFF1976D2;
-    private static final int RED = 0xFFE53935;
-    private static final int GREEN = 0xFF2E7D32;
-    private static final int GRAY = 0xFF6B7280;
-    private static final int INK = 0xFF1A1C1E;
-    private static final int CARD = 0xFFFFFFFF;
-    private static final int BG = 0xFFF5F8FC;
+    private AppPalette palette;
+    private int BLUE, GRAY, INK, CARD, BG;
 
     private Store store;
     private final IlifeApi api = new IlifeApi();
@@ -136,11 +131,11 @@ public class MainActivity extends Activity {
         b.setTextSize(14);
         b.setMinHeight(dp(46));
         b.setPadding(dp(14), 0, dp(14), 0);
-        b.setTextColor(primary ? Color.WHITE : BLUE);
+        b.setTextColor(primary ? palette.onPrimary : BLUE);
         b.setStateListAnimator(null);
         b.setBackground(new RippleDrawable(
-                ColorStateList.valueOf(alpha(primary ? Color.WHITE : BLUE, 40)),
-                shape(primary ? BLUE : 0xFFE3F2FD, 22), null));
+                ColorStateList.valueOf(alpha(primary ? palette.onPrimary : BLUE, 40)),
+                shape(primary ? BLUE : palette.primaryContainer, 22), null));
         b.setOnClickListener(click);
         return b;
     }
@@ -152,6 +147,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         CrashLog.install(getApplicationContext());
+        palette = AppPalette.from(this);
+        setTheme(palette.dark ? R.style.AppThemeDark : R.style.AppTheme);
+        BLUE = palette.primary;
+        GRAY = palette.textSecondary;
+        INK = palette.text;
+        CARD = palette.surface;
+        BG = palette.background;
         super.onCreate(state);
         pendingCrash = CrashLog.read(this);
         if (!pendingCrash.isEmpty()) CrashLog.clear(this);
@@ -166,8 +168,14 @@ public class MainActivity extends Activity {
         wallet = store.wallet(phone);
         downloadManager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
         registerDownloadReceiver();
+        mountShell();
         if (token.isEmpty() || store.reauth()) showLogin();
         else showHome();
+        if (pangGuaiMode) {
+            pgPage = new PangGuaiPage(this, store);
+            pgPage.onCreate();
+        }
+        syncModuleView();
         if (!pendingCrash.isEmpty()) showCrashReport();
     }
 
@@ -189,7 +197,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != 30 || res != RESULT_OK || data == null || loginPage) return;
+        if (res != RESULT_OK || data == null) return;
+        String scanCode = data.getStringExtra(ScanActivity.EXTRA_CODE);
+        if (req == 40) {
+            if (pgPage != null && scanCode != null) pgPage.onScanResult(scanCode);
+            return;
+        }
+        if (req != 30 || loginPage) return;
         String code = data.getStringExtra(ScanActivity.EXTRA_CODE);
         if (code == null || code.trim().isEmpty()) return;
         final DeviceIdParser.Qr parsed = DeviceIdParser.parseOfficial(code);
@@ -259,18 +273,29 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // 跟随系统模式：系统明暗切换时重建界面
+        if (AppPalette.mode(this) == AppPalette.MODE_SYSTEM && !loginPage) {
+            applyThemeAndRebuild();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         foreground = true;
         handler.removeCallbacks(ticker);
         handler.post(ticker);
-        if (!loginPage && !devices.isEmpty()) refresh(false);
+        if (!pangGuaiMode && !loginPage && !devices.isEmpty()) refresh(false);
+        if (pangGuaiMode && pgPage != null) pgPage.onResume();
     }
 
     @Override
     protected void onPause() {
         foreground = false;
         handler.removeCallbacks(ticker);
+        if (pgPage != null) pgPage.onPause();
         super.onPause();
     }
 
@@ -280,6 +305,7 @@ public class MainActivity extends Activity {
         worker.shutdownNow();
         handler.removeCallbacksAndMessages(null);
         if (addDialog != null && addDialog.isShowing()) addDialog.dismiss();
+        if (pgPage != null) pgPage.destroy();
         if (downloadReceiver != null) {
             try {
                 unregisterReceiver(downloadReceiver);
@@ -294,7 +320,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (!foreground) return;
             updateCooldown();
-            if (!loginPage && !busy && !syncing && !devices.isEmpty()
+            if (!pangGuaiMode && !loginPage && !busy && !syncing && !devices.isEmpty()
                     && SystemClock.elapsedRealtime() - lastPoll >= 3000) {
                 lastPoll = SystemClock.elapsedRealtime();
                 pollDevices();
@@ -303,17 +329,109 @@ public class MainActivity extends Activity {
         }
     };
 
+    // ===== 双模块容器与底部导航 =====
+    private FrameLayout pageHost;      // 承载当前模块的页面
+    private View bottomBar;
+    private View huiBtn, pgBtn;
+    private boolean pangGuaiMode;      // false=慧生活, true=胖乖生活
+    private PangGuaiPage pgPage;
+
+    /** 建立一次性的外壳：模块区域 + 底部导航。 */
+    private void mountShell() {
+        FrameLayout shell = new FrameLayout(this);
+        shell.setBackgroundColor(BG);
+
+        pageHost = new FrameLayout(this);
+        pageHost.setOnApplyWindowInsetsListener((v, in) -> {
+            v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(),
+                    in.getSystemWindowInsetRight(), dp(66));
+            return in.consumeSystemWindowInsets();
+        });
+        shell.addView(pageHost, new FrameLayout.LayoutParams(-1, -1, Gravity.TOP));
+
+        bottomBar = buildBottomBar();
+        shell.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        setContentView(shell);
+        shell.requestApplyInsets();
+    }
+
+    /** 建立慧生活页面（登录页/主页共用），放进模块容器。 */
     private void mount() {
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
-        root.setOnApplyWindowInsetsListener((v, in) -> {
-            v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(),
-                    in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
-            return in.consumeSystemWindowInsets();
-        });
-        setContentView(root);
-        root.requestApplyInsets();
+        huiPageView = root;
+        if (pageHost != null) syncModuleView();
     }
+
+    private View buildBottomBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(CARD);
+        bar.setPadding(0, dp(6), 0, dp(6));
+
+        huiBtn = moduleButton("慧生活", false);
+        pgBtn = moduleButton("胖乖生活", true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1);
+        bar.addView(huiBtn, lp);
+        bar.addView(pgBtn, new LinearLayout.LayoutParams(0, dp(52), 1));
+        return bar;
+    }
+
+    private View moduleButton(String label, boolean pangGuai) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        TextView t = text(label, 14, pangGuai ? BLUE : palette.onPrimary);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setTag("label");
+        b.addView(t);
+        b.setBackground(shape(pangGuai ? palette.primaryContainer : BLUE, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -1);
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(v -> switchModule(pangGuai));
+        return b;
+    }
+
+    private void updateModuleButtons() {
+        setModuleButton(huiBtn, !pangGuaiMode);
+        setModuleButton(pgBtn, pangGuaiMode);
+    }
+
+    private void setModuleButton(View v, boolean active) {
+        TextView t = (TextView) v.findViewWithTag("label");
+        t.setTextColor(active ? palette.onPrimary : BLUE);
+        v.setBackground(shape(active ? BLUE : palette.primaryContainer, 12));
+    }
+
+    private void switchModule(boolean toPangGuai) {
+        if (pangGuaiMode == toPangGuai) return;
+        pangGuaiMode = toPangGuai;
+        updateModuleButtons();
+        if (pangGuaiMode) {
+            if (pgPage == null) pgPage = new PangGuaiPage(this, store);
+            pgPage.onCreate();
+        }
+        syncModuleView();
+    }
+
+    /** 把当前模块的页面视图放进容器。 */
+    private void syncModuleView() {
+        if (pageHost == null) return;
+        pageHost.removeAllViews();
+        View v = pangGuaiMode
+                ? (pgPage != null ? pgPage.getView() : null)
+                : (root != null ? findHuiPage() : null);
+        if (v != null && v.getParent() == null) pageHost.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        updateModuleButtons();
+    }
+
+    // 慧生活的页面视图保存在此字段中（showLogin/showHome 会设置）
+    private View huiPageView;
+
+    private View findHuiPage() { return huiPageView; }
 
     private EditText field(String hint, int type) {
         EditText e = new EditText(this);
@@ -325,7 +443,7 @@ public class MainActivity extends Activity {
         e.setInputType(type);
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         GradientDrawable d = shape(CARD, 10);
-        d.setStroke(dp(1), 0xFFDDE3EA);
+        d.setStroke(dp(1), palette.outline);
         e.setBackground(d);
         e.setMinHeight(dp(52));
         return e;
@@ -351,7 +469,7 @@ public class MainActivity extends Activity {
         body.setPadding(dp(24), dp(28), dp(24), dp(24));
         scroll.addView(body);
 
-        TextView brand = text("淋浴助手", 15, BLUE);
+        TextView brand = text("校园生活", 15, BLUE);
         brand.setTypeface(null, Typeface.BOLD);
         body.addView(brand);
         gap(body, 26);
@@ -373,7 +491,7 @@ public class MainActivity extends Activity {
         captchaInput = field("输入图中字符", InputType.TYPE_CLASS_TEXT);
         captchaRow.addView(captchaInput, new LinearLayout.LayoutParams(0, dp(52), 1));
         captchaImage = new ImageView(this);
-        captchaImage.setBackground(shape(Color.WHITE, 10));
+        captchaImage.setBackground(shape(palette.surface, 10));
         captchaImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         captchaImage.setContentDescription("图形验证码，点击更换");
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(110), dp(52));
@@ -445,9 +563,12 @@ public class MainActivity extends Activity {
     }
 
     private void setMessage(String s, boolean toast) {
-        message = s;
-        if (notice != null) setText(notice, s);
-        if (toast) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+        message = s == null ? "" : s;
+        if (notice != null) {
+            setText(notice, message);
+            notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        if (toast) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
     private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed) {
@@ -549,12 +670,11 @@ public class MainActivity extends Activity {
         LinearLayout page = column();
         root.addView(page, new FrameLayout.LayoutParams(-1, -1));
 
+        android.widget.HorizontalScrollView barScroll = new android.widget.HorizontalScrollView(this);
+        barScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout bar = row();
-        bar.setPadding(dp(18), dp(8), dp(14), dp(8));
+        bar.setPadding(dp(14), dp(8), dp(14), dp(8));
         bar.setMinimumHeight(dp(54));
-        TextView app = text("淋浴助手", 18, BLUE);
-        app.setTypeface(null, Typeface.BOLD);
-        bar.addView(app, new LinearLayout.LayoutParams(0, dp(46), 1));
         refreshButton = button("刷新", false, v -> refresh(false));
         bar.addView(refreshButton);
         Button scan = button("扫一扫", false, v -> {
@@ -576,7 +696,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, dp(46));
         mp.leftMargin = dp(8);
         bar.addView(more, mp);
-        page.addView(bar);
+        barScroll.addView(bar);
+        page.addView(barScroll, new LinearLayout.LayoutParams(-1, -2));
 
         accountLabel = text("", 13, GRAY);
         accountLabel.setPadding(dp(20), 0, dp(20), 0);
@@ -617,17 +738,74 @@ public class MainActivity extends Activity {
 
     private void showMoreMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenu().add("外观主题");
+        popup.getMenu().add("支付方式");
         popup.getMenu().add("检查更新");
         popup.getMenu().add("关于");
         popup.getMenu().add("退出登录");
         popup.setOnMenuItemClickListener(item -> {
             String title = item.getTitle().toString();
-            if (title.equals("检查更新")) checkUpdate();
+            if (title.equals("外观主题")) showThemeDialog();
+            else if (title.equals("支付方式")) showHuiPayDialog();
+            else if (title.equals("检查更新")) checkUpdate();
             else if (title.equals("关于")) showAbout();
             else logout();
             return true;
         });
         popup.show();
+    }
+
+    private void showHuiPayDialog() {
+        final String[] labels = {"支付宝免密（推荐）", "校园钱包"};
+        final int checked = store.huiPayMode() == 0 ? 0 : 1;
+        new AlertDialog.Builder(this).setTitle("慧生活默认支付方式")
+                .setSingleChoiceItems(labels, checked, (a, which) -> {
+                    store.huiPayMode(which);
+                    Toast.makeText(this, "已设为" + labels[which], Toast.LENGTH_SHORT).show();
+                    a.dismiss();
+                })
+                .setNegativeButton("取消", null).show();
+    }
+
+    private void showThemeDialog() {
+        final int current = AppPalette.mode(this);
+        final String[] labels = {"亮色", "暗色", "跟随系统"};
+        final int[] modes = {AppPalette.MODE_LIGHT, AppPalette.MODE_DARK, AppPalette.MODE_SYSTEM};
+        int checked = 0;
+        for (int i = 0; i < modes.length; i++) if (modes[i] == current) checked = i;
+        new AlertDialog.Builder(this)
+                .setTitle("外观主题")
+                .setSingleChoiceItems(labels, checked, (a, which) -> {
+                    if (modes[which] != AppPalette.mode(this)) {
+                        AppPalette.setMode(this, modes[which]);
+                        a.dismiss();
+                        applyThemeAndRebuild();
+                    } else {
+                        a.dismiss();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 切换主题后重建当前页面，使配色立即生效。 */
+    private void applyThemeAndRebuild() {
+        generation++;
+        palette = AppPalette.from(this);
+        setTheme(palette.dark ? R.style.AppThemeDark : R.style.AppTheme);
+        BLUE = palette.primary;
+        GRAY = palette.textSecondary;
+        INK = palette.text;
+        CARD = palette.surface;
+        BG = palette.background;
+        // 保留当前登录页/主页状态，重建视图树
+        boolean wasLogin = loginPage;
+        message = "";
+        if (wasLogin) showLogin();
+        else showHome();
+        if (pgPage != null) pgPage.applyTheme();
+        updateModuleButtons();
+        syncModuleView();
     }
 
     private String versionName() {
@@ -640,7 +818,7 @@ public class MainActivity extends Activity {
 
     private void showAbout() {
         new AlertDialog.Builder(this)
-                .setTitle("淋浴助手 " + versionName())
+                .setTitle("校园生活 " + versionName())
                 .setMessage("慧生活798 精简无广告客户端：淋浴/洗烘/吹风/饮水/水表与常用设备，支持扫码添加。\n\n"
                         + "非官方项目，凭证加密保存在本机。删除设备只影响本应用快捷入口。\n\n"
                         + "协议参考 life-798 / WaterLite / ilife798 等开源项目。")
@@ -703,11 +881,11 @@ public class MainActivity extends Activity {
     }
 
     private View tab(LinearLayout parent, String label, boolean active, final int index) {
-        TextView v = text(label, 14, active ? Color.WHITE : BLUE);
+        TextView v = text(label, 14, active ? palette.onPrimary : BLUE);
         v.setGravity(Gravity.CENTER);
         v.setTypeface(null, Typeface.BOLD);
         v.setPadding(dp(14), dp(9), dp(14), dp(9));
-        v.setBackground(shape(active ? BLUE : 0xFFE3F2FD, 18));
+        v.setBackground(shape(active ? BLUE : palette.primaryContainer, 18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
         if (parent.getChildCount() > 0) lp.leftMargin = dp(8);
         parent.addView(v, lp);
@@ -719,8 +897,8 @@ public class MainActivity extends Activity {
         activeTab = index;
         for (int i = 0; i < tabViews.size(); i++) {
             boolean on = i == index;
-            tabViews.get(i).setBackground(shape(on ? BLUE : 0xFFE3F2FD, 18));
-            ((TextView) tabViews.get(i)).setTextColor(on ? Color.WHITE : BLUE);
+            tabViews.get(i).setBackground(shape(on ? BLUE : palette.primaryContainer, 18));
+            ((TextView) tabViews.get(i)).setTextColor(on ? palette.onPrimary : BLUE);
         }
         renderDevices();
     }
@@ -746,6 +924,7 @@ public class MainActivity extends Activity {
         setText(accountLabel, maskPhone(phone));
         setText(balanceLabel, wallet.isEmpty() ? "" : "钱包：" + wallet);
         setText(notice, message);
+        notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
         List<Device> shown = new ArrayList<>();
         int filter = TAB_DTYPES[activeTab];
         for (Device d : devices) if (filter == 0 || d.dtype == filter) shown.add(d);
@@ -1053,7 +1232,8 @@ public class MainActivity extends Activity {
             store.wallet(phone, wallet);
         }
         save();
-        if (!s.warning.isEmpty()) message = s.warning;
+        // 刷新完成：清除「正在刷新…」状态文字；有警告时显示警告
+        message = s.warning;
         lastPoll = SystemClock.elapsedRealtime();
         renderDevices();
     }
@@ -1139,13 +1319,16 @@ public class MainActivity extends Activity {
         d.status = start ? 0 : 99;
         setMessage(start ? "正在开启" + d.typeName() + "…" : "正在结束…", false);
         renderDevices();
+        final int huiMode = store.huiPayMode();
+        final int firstPtype = huiMode == 0 ? 21 : 91;   // 默认支付宝(21)，可设为钱包(91)
+        final int secondPtype = huiMode == 0 ? 91 : 21;
         job(() -> {
             if (start) {
                 api.enableScorePayment(t);
-                IlifeApi.Result first = api.start(t, d.id, 91, args);
+                IlifeApi.Result first = api.start(t, d.id, firstPtype, args);
                 if (first.ok()) return first;
                 if (first.expired() || first.code == -88 || first.code == -87 || first.code == -52) return first;
-                return api.start(t, d.id, 21, args);
+                return api.start(t, d.id, secondPtype, args);
             }
             return api.end(t, d.id);
         }, r -> {

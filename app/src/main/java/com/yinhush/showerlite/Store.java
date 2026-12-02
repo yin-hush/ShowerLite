@@ -110,4 +110,72 @@ final class Store {
 
     long cooldown() { return prefs.getLong("smsDeadline", 0); }
     void cooldown(long deadline) { prefs.edit().putLong("smsDeadline", deadline).apply(); }
+
+    // ===== 支付方式偏好（两个模块共用设置入口，分别保存） =====
+    /** 慧生活默认支付方式：0=支付宝免密(ptype=21)，1=钱包(ptype=91)。默认支付宝。 */
+    int huiPayMode() { return prefs.getInt("hui_pay_mode", 0); }
+    void huiPayMode(int mode) { prefs.edit().putInt("hui_pay_mode", mode).apply(); }
+
+    /** 胖乖默认支付方式（后付通道 method）：15=支付宝免密，其它值自定义。默认支付宝。 */
+    String pgPayMethod() { return prefs.getString("pg_pay_method", "15"); }
+    void pgPayMethod(String method) { prefs.edit().putString("pg_pay_method", method).apply(); }
+
+    // ===== 胖乖生活模块独立登录态 =====
+    String pgPhone() { return prefs.getString("pg_phone", ""); }
+
+    String pgToken() throws Exception {
+        String payload = prefs.getString("pg_session", "");
+        if (payload.isEmpty()) return "";
+        String[] parts = payload.split(":");
+        if (parts.length != 2) return "";
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
+        return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), "UTF-8");
+    }
+
+    void pgLogin(String phone, String token) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key());
+        String payload = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":"
+                + Base64.encodeToString(cipher.doFinal(token.getBytes("UTF-8")), Base64.NO_WRAP);
+        if (!prefs.edit().putString("pg_phone", phone).putString("pg_session", payload).commit()) {
+            throw new Exception("登录信息保存失败");
+        }
+    }
+
+    void pgLogout() { prefs.edit().remove("pg_session").remove("pg_phone").apply(); }
+
+    boolean pgReauth() { return prefs.getBoolean("pg_reauth", false); }
+    void pgExpire() { prefs.edit().putBoolean("pg_reauth", true).apply(); }
+    void pgClearExpire() { prefs.edit().putBoolean("pg_reauth", false).apply(); }
+
+    long pgCooldown() { return prefs.getLong("pg_sms_deadline", 0); }
+    void pgCooldown(long deadline) { prefs.edit().putLong("pg_sms_deadline", deadline).apply(); }
+
+    /** 胖乖最近设备列表，按手机号分别保存。 */
+    List<PangGuaiApi.Device> pgDevices(String phone) {
+        List<PangGuaiApi.Device> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("pg_devices." + phone, "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                out.add(new PangGuaiApi.Device(o.optString("goodsId"), o.optString("name")));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    void pgDevices(String phone, List<PangGuaiApi.Device> list) {
+        JSONArray a = new JSONArray();
+        for (PangGuaiApi.Device d : list) {
+            try { a.put(new JSONObject().put("goodsId", d.goodsId).put("name", d.name)); }
+            catch (Exception ignored) {}
+        }
+        prefs.edit().putString("pg_devices." + phone, a.toString()).apply();
+    }
+
+    String pgBalance(String phone) { return prefs.getString("pg_balance." + phone, ""); }
+    void pgBalance(String phone, String value) {
+        if (!value.equals(pgBalance(phone))) prefs.edit().putString("pg_balance." + phone, value).apply();
+    }
 }

@@ -3,9 +3,12 @@
     <color name="brand">#FF1976D2</color>
     <color name="brand_dark">#FF0D47A1</color>
     <color name="surface">#FFFFFFFF</color>
-    <color name="background">#FFF5F8FC</color>
+    <color name="background">#FFE9EDF2</color>
     <color name="text_primary">#FF1A1C1E</color>
     <color name="text_secondary">#FF6B7280</color>
     <color name="danger">#FFE53935</color>
     <color name="success">#FF2E7D32</color>
+    <!-- 暗色主题 -->
+    <color name="background_dark">#FF12151A</color>
+    <color name="surface_dark">#FF1E242C</color>
 </resources>

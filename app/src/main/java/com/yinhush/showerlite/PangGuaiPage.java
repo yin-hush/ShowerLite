@@ -1,0 +1,608 @@
+package com.yinhush.showerlite;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Space;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+/** 胖乖生活模块：独立登录、最近设备、扫一扫、饮水启动。 */
+final class PangGuaiPage {
+    private final Activity activity;
+    private final Store store;
+    private final PangGuaiApi api = new PangGuaiApi();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private AppPalette palette;
+    private int BLUE, GRAY, INK, CARD, BG;
+    private String token = "", phone = "", message = "", balance = "";
+    private List<PangGuaiApi.Device> devices = new ArrayList<>();
+    private boolean loginPage, busy;
+    private int generation;
+    private String captchaKey = "", smsCode = "";
+    private EditText phoneInput, smsInput;
+
+    private FrameLayout root;
+    private TextView notice, balanceLabel;
+    private LinearLayout deviceList;
+    private View emptyView;
+    private Button smsButton;
+    private int dp(float n) { return (int) (activity.getResources().getDisplayMetrics().density * n + .5f); }
+
+    PangGuaiPage(Activity activity, Store store) {
+        this.activity = activity;
+        this.store = store;
+    }
+
+    private AppPalette palette() { return AppPalette.from(activity); }
+
+    private void refreshPalette() {
+        palette = palette();
+        BLUE = palette.primary;
+        GRAY = palette.textSecondary;
+        INK = palette.text;
+        CARD = palette.surface;
+        BG = palette.background;
+    }
+
+    private TextView text(String s, int size, int color) {
+        TextView v = new TextView(activity);
+        v.setText(s);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        return v;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(activity);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(activity);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private int alpha(int color, int a) { return (color & 0x00FFFFFF) | (a << 24); }
+
+    private void gap(LinearLayout l, int h) {
+        Space s = new Space(activity);
+        l.addView(s, new LinearLayout.LayoutParams(1, dp(h)));
+    }
+
+    private Button button(String label, boolean primary, View.OnClickListener click) {
+        Button b = new Button(activity);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setMinHeight(dp(46));
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setTextColor(primary ? palette.onPrimary : BLUE);
+        b.setStateListAnimator(null);
+        b.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(alpha(primary ? palette.onPrimary : BLUE, 40)),
+                shape(primary ? BLUE : palette.primaryContainer, 22), null));
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private EditText field(String hint, int type) {
+        EditText e = new EditText(activity);
+        e.setSingleLine(true);
+        e.setTextSize(16);
+        e.setTextColor(INK);
+        e.setHintTextColor(GRAY);
+        e.setHint(hint);
+        e.setInputType(type);
+        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable d = shape(CARD, 10);
+        d.setStroke(dp(1), palette.outline);
+        e.setBackground(d);
+        e.setMinHeight(dp(52));
+        return e;
+    }
+
+    private void setMessage(String s, boolean toast) {
+        message = s == null ? "" : s;
+        if (notice != null) {
+            notice.setText(message);
+            notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        if (toast) Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+    }
+
+    // ===== 生命周期（由 MainActivity 转发） =====
+
+    void onCreate() {
+        refreshPalette();
+        try {
+            token = store.pgToken();
+            phone = store.pgPhone();
+            balance = store.pgBalance(phone);
+            devices = store.pgDevices(phone);
+        } catch (Exception e) {
+            message = "本机登录信息读取失败，请重新验证手机号";
+        }
+        if (token.isEmpty() || store.pgReauth()) showLogin();
+        else showHome();
+    }
+
+    void onResume() {
+        generation++;
+        if (!loginPage && !devices.isEmpty()) loadDevices(false);
+    }
+
+    void onPause() { generation++; }
+
+    void destroy() {
+        generation++;
+        worker.shutdownNow();
+        handler.removeCallbacksAndMessages(null);
+    }
+
+    void applyTheme() {
+        refreshPalette();
+        boolean wasLogin = loginPage;
+        message = "";
+        if (wasLogin) showLogin();
+        else showHome();
+    }
+
+    /** 返回要显示的根视图。 */
+    View getView() { return root; }
+
+    // ===== 登录页 =====
+
+    private void showLogin() {
+        generation++;
+        loginPage = true;
+        refreshPalette();
+        root = new FrameLayout(activity);
+        root.setBackgroundColor(BG);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        root.addView(scroll);
+        LinearLayout body = column();
+        body.setPadding(dp(24), dp(28), dp(24), dp(24));
+        scroll.addView(body);
+
+        TextView brand = text("胖乖生活", 15, BLUE);
+        brand.setTypeface(null, Typeface.BOLD);
+        body.addView(brand);
+        gap(body, 26);
+        TextView title = text("饮水 · 无广告", 27, INK);
+        title.setTypeface(null, Typeface.BOLD);
+        body.addView(title);
+        gap(body, 10);
+        body.addView(text("使用胖乖生活手机号登录，凭证仅保存在本机。", 14, GRAY));
+        gap(body, 28);
+
+        TextView l1 = text("手机号", 13, GRAY);
+        l1.setPadding(dp(2), 0, 0, dp(6));
+        body.addView(l1);
+        phoneInput = field("请输入11位手机号", InputType.TYPE_CLASS_PHONE);
+        phoneInput.setText(phone);
+        body.addView(phoneInput);
+        gap(body, 16);
+
+        TextView l2 = text("短信验证码", 13, GRAY);
+        l2.setPadding(dp(2), 0, 0, dp(6));
+        body.addView(l2);
+        LinearLayout smsRow = row();
+        smsInput = field("验证码", InputType.TYPE_CLASS_NUMBER);
+        smsRow.addView(smsInput, new LinearLayout.LayoutParams(0, dp(52), 1));
+        smsButton = button("获取验证码", false, v -> sendSms());
+        smsRow.addView(smsButton, new LinearLayout.LayoutParams(-2, dp(46)));
+        body.addView(smsRow);
+        gap(body, 22);
+
+        Button loginBtn = button("登录", true, v -> doLogin());
+        body.addView(loginBtn, new LinearLayout.LayoutParams(-1, dp(50)));
+        gap(body, 12);
+        notice = text(message, 13, GRAY);
+        body.addView(notice);
+        notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        updateCooldown();
+    }
+
+    private void updateCooldown() {
+        if (smsButton == null) return;
+        long left = Math.max(0, (store.pgCooldown() - System.currentTimeMillis() + 999) / 1000);
+        smsButton.setText(left > 0 ? left + "秒后重发" : "获取验证码");
+        smsButton.setEnabled(!busy && left == 0);
+    }
+
+    private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed) {
+        if (busy) return;
+        busy = true;
+        updateCooldown();
+        final int epoch = generation;
+        worker.execute(() -> {
+            try {
+                T r = task.call();
+                handler.post(() -> {
+                    if (epoch != generation) return;
+                    busy = false;
+                    done.accept(r);
+                    updateCooldown();
+                });
+            } catch (Exception e) {
+                handler.post(() -> {
+                    if (epoch != generation) return;
+                    busy = false;
+                    failed.accept(e);
+                    updateCooldown();
+                });
+            }
+        });
+    }
+
+    private String safeError(Exception e) {
+        return e.getMessage() == null ? "操作失败" : e.getMessage();
+    }
+
+    private void sendSms() {
+        final String p = phoneInput.getText().toString().trim();
+        if (!p.matches("1[0-9]{10}")) { phoneInput.setError("请输入正确的手机号"); return; }
+        job(() -> {
+            PangGuaiApi.Result r = api.sendCode(p);
+            if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "验证码发送失败" : r.msg);
+            return r;
+        }, r -> {
+            store.pgCooldown(System.currentTimeMillis() + 60000);
+            setMessage("短信已发送", false);
+            updateCooldown();
+        }, e -> setMessage(safeError(e), false));
+    }
+
+    private void doLogin() {
+        final String p = phoneInput.getText().toString().trim();
+        final String code = smsInput.getText().toString().trim();
+        if (!p.matches("1[0-9]{10}")) { phoneInput.setError("请输入正确的手机号"); return; }
+        if (!code.matches("[0-9]{4,8}")) { smsInput.setError("请填写短信验证码"); return; }
+        job(() -> {
+            String t = PangGuaiApi.token(api.login(p, code));
+            store.pgLogin(p, t);
+            return t;
+        }, t -> {
+            generation++;
+            token = t;
+            phone = p;
+            devices = store.pgDevices(p);
+            balance = store.pgBalance(p);
+            message = "";
+            showHome();
+            loadDevices(false);
+        }, e -> setMessage(safeError(e), false));
+    }
+
+    // ===== 主页 =====
+
+    private void showHome() {
+        generation++;
+        loginPage = false;
+        refreshPalette();
+        root = new FrameLayout(activity);
+        root.setBackgroundColor(BG);
+        LinearLayout page = column();
+        root.addView(page, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout bar = row();
+        bar.setPadding(dp(16), dp(8), dp(16), dp(8));
+        TextView title = text("胖乖生活 · 饮水", 17, BLUE);
+        title.setTypeface(null, Typeface.BOLD);
+        bar.addView(title, new LinearLayout.LayoutParams(0, dp(46), 1));
+        Button scan = button("扫一扫", false, v -> {
+            if (busy) return;
+            try {
+                activity.startActivityForResult(new Intent(activity, ScanActivity.class), 40);
+            } catch (Exception e) {
+                Toast.makeText(activity, "无法打开扫码", Toast.LENGTH_SHORT).show();
+            }
+        });
+        bar.addView(scan);
+        Button refresh = button("刷新", false, v -> loadDevices(false));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, dp(46));
+        rp.leftMargin = dp(8);
+        bar.addView(refresh, rp);
+        Button more = button("更多", false, this::showMore);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, dp(46));
+        mp.leftMargin = dp(8);
+        bar.addView(more, mp);
+        page.addView(bar);
+
+        TextView sub = text("手机号 " + maskPhone(phone), 13, GRAY);
+        sub.setPadding(dp(20), 0, dp(20), 0);
+        page.addView(sub);
+        balanceLabel = text(balance.isEmpty() ? "" : balance, 13, GRAY);
+        balanceLabel.setPadding(dp(20), dp(4), dp(20), 0);
+        page.addView(balanceLabel);
+        notice = text(message, 13, GRAY);
+        notice.setPadding(dp(20), dp(6), dp(20), 0);
+        page.addView(notice);
+        notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        gap(page, 10);
+
+        ScrollView scroll = new ScrollView(activity);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(8), dp(16), dp(24));
+        scroll.addView(body);
+        emptyView = emptyCard();
+        body.addView(emptyView);
+        deviceList = column();
+        body.addView(deviceList);
+        renderDevices();
+    }
+
+    private View emptyCard() {
+        LinearLayout box = column();
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(20), dp(40), dp(20), dp(40));
+        box.setBackground(shape(CARD, 18));
+        TextView t = text("还没有最近设备", 18, INK);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+        gap(box, 8);
+        TextView s = text("点击「扫一扫」添加饮水设备\n或点「刷新」读取最近使用的设备", 13, GRAY);
+        s.setGravity(Gravity.CENTER);
+        box.addView(s);
+        return box;
+    }
+
+    private void renderDevices() {
+        if (loginPage || deviceList == null) return;
+        setText(balanceLabel, balance);
+        setText(notice, message);
+        notice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        emptyView.setVisibility(devices.isEmpty() ? View.VISIBLE : View.GONE);
+        deviceList.removeAllViews();
+        for (PangGuaiApi.Device d : devices) deviceList.addView(deviceCard(d));
+    }
+
+    private void setText(TextView v, String s) {
+        if (!v.getText().toString().equals(s)) v.setText(s);
+    }
+
+    private View deviceCard(final PangGuaiApi.Device d) {
+        LinearLayout card = column();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(shape(CARD, 16));
+        TextView name = text(d.name, 16, INK);
+        name.setTypeface(null, Typeface.BOLD);
+        card.addView(name);
+        gap(card, 6);
+        TextView sub = text("编号 " + d.goodsId, 12, GRAY);
+        card.addView(sub);
+        gap(card, 12);
+        Button start = button("开始接水", true, v -> startWater(d));
+        start.setEnabled(!busy);
+        card.addView(start, new LinearLayout.LayoutParams(-1, dp(44)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(10);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private String maskPhone(String p) {
+        return p.length() == 11 ? p.substring(0, 3) + " ···· " + p.substring(7) : p;
+    }
+
+    private void showMore(View anchor) {
+        android.widget.PopupMenu popup = new android.widget.PopupMenu(activity, anchor);
+        popup.getMenu().add("支付方式");
+        popup.getMenu().add("查看余额");
+        popup.getMenu().add("退出登录");
+        popup.setOnMenuItemClickListener(item -> {
+            String t = item.getTitle().toString();
+            if (t.equals("支付方式")) showPayMethod();
+            else if (t.equals("查看余额")) loadBalance();
+            else logout();
+            return true;
+        });
+        popup.show();
+    }
+
+    private void showPayMethod() {
+        final String[] labels = {"支付宝免密（推荐）", "自定义通道"};
+        String current = store.pgPayMethod();
+        int checked = "15".equals(current) ? 0 : 1;
+        new AlertDialog.Builder(activity).setTitle("胖乖默认支付方式")
+                .setSingleChoiceItems(labels, checked, (a, which) -> {
+                    if (which == 0) {
+                        store.pgPayMethod("15");
+                        Toast.makeText(activity, "已设为支付宝免密", Toast.LENGTH_SHORT).show();
+                        a.dismiss();
+                    } else {
+                        EditText input = new EditText(activity);
+                        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+                        input.setText(current);
+                        new AlertDialog.Builder(activity).setTitle("支付通道 method")
+                                .setMessage("输入服务端识别的 method 数值，默认 15 为支付宝免密。")
+                                .setView(input)
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("保存", (b, w) -> {
+                                    String v = input.getText().toString().trim();
+                                    if (!v.isEmpty()) store.pgPayMethod(v);
+                                }).show();
+                        a.dismiss();
+                    }
+                })
+                .setNegativeButton("取消", null).show();
+    }
+
+    private void logout() {
+        new AlertDialog.Builder(activity).setTitle("退出胖乖登录？")
+                .setMessage("已添加的设备会保留在本机。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("退出", (a, w) -> {
+                    generation++;
+                    store.pgLogout();
+                    token = "";
+                    phone = "";
+                    message = "";
+                    showLogin();
+                }).show();
+    }
+
+    // ===== 数据 =====
+
+    private void loadDevices(boolean silent) {
+        if (busy || loginPage) return;
+        final String t = token;
+        final int epoch = generation;
+        if (!silent) setMessage("正在刷新…", false);
+        job(() -> {
+            List<PangGuaiApi.Device> list = PangGuaiApi.latestUsed(t);
+            String bal = "";
+            try {
+                PangGuaiApi.Result r = PangGuaiApi.balance(t);
+                if (r.ok() && r.data() != null) {
+                    JSONObject d = r.data();
+                    long coin = d.optLong("tokenCoin", 0);
+                    bal = String.format(java.util.Locale.CHINA, "小票 ¥%.2f", coin / 100.0);
+                }
+            } catch (Exception ignored) {}
+            return new Object[]{list, bal};
+        }, result -> {
+            if (epoch != generation || loginPage) return;
+            @SuppressWarnings("unchecked")
+            List<PangGuaiApi.Device> list = (List<PangGuaiApi.Device>) result[0];
+            devices = list;
+            balance = (String) result[1];
+            store.pgDevices(phone, list);
+            if (!balance.isEmpty()) store.pgBalance(phone, balance);
+            setMessage("", false);
+            renderDevices();
+        }, e -> {
+            if (epoch != generation || loginPage) return;
+            if (isExpired(e)) {
+                store.pgExpire();
+                setMessage("登录已失效，请重新验证", true);
+                showLogin();
+                return;
+            }
+            setMessage(safeError(e), true);
+        });
+    }
+
+    private void loadBalance() {
+        if (busy) return;
+        job(() -> {
+            PangGuaiApi.Result r = PangGuaiApi.balance(token);
+            if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "查询失败" : r.msg);
+            JSONObject d = r.data();
+            long coin = d == null ? 0 : d.optLong("tokenCoin", 0);
+            long integral = d == null ? 0 : d.optLong("integral", 0);
+            return String.format(java.util.Locale.CHINA, "小票 ¥%.2f · 积分 %d", coin / 100.0, integral);
+        }, s -> {
+            balance = s;
+            store.pgBalance(phone, s);
+            setText(balanceLabel, s);
+            Toast.makeText(activity, s, Toast.LENGTH_LONG).show();
+        }, e -> setMessage(safeError(e), true));
+    }
+
+    private boolean isExpired(Exception e) {
+        String s = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+        return s.contains("token") && (s.contains("失效") || s.contains("过期") || s.contains("expire"));
+    }
+
+    /** 扫码结果回调（由 MainActivity 转发）。 */
+    void onScanResult(String code) {
+        if (loginPage || code == null || code.trim().isEmpty()) return;
+        String goodsId = PangGuaiApi.parseScan(code);
+        if (goodsId.isEmpty()) {
+            Toast.makeText(activity, "未识别到设备编号", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean exists = false;
+        for (PangGuaiApi.Device d : devices) if (d.goodsId.equals(goodsId)) exists = true;
+        if (exists) {
+            Toast.makeText(activity, "设备已在列表中", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PangGuaiApi.Device d = new PangGuaiApi.Device(goodsId, "饮水设备 " + goodsId);
+        devices.add(d);
+        store.pgDevices(phone, devices);
+        renderDevices();
+        Toast.makeText(activity, "已添加设备", Toast.LENGTH_SHORT).show();
+    }
+
+    private void startWater(final PangGuaiApi.Device device) {
+        if (busy) return;
+        final String t = token;
+        final String method = store.pgPayMethod();
+        new AlertDialog.Builder(activity).setTitle("开始接水")
+                .setMessage("设备：" + device.name + "\n支付方式：" + ("15".equals(method) ? "支付宝免密" : "通道 " + method))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开始", (a, w) -> doStart(t, device, method)).show();
+    }
+
+    private void doStart(final String t, final PangGuaiApi.Device device, final String method) {
+        job(() -> {
+            String skuId = PangGuaiApi.skuId(t, device.goodsId);
+            String imei = PangGuaiApi.imei(t, device.goodsId);
+            try { PangGuaiApi.useIntegral(t); } catch (Exception ignored) {}
+            PangGuaiApi.addPayChannel(t, method);
+            if (!imei.isEmpty()) {
+                try { PangGuaiApi.checkLocation(t, imei); } catch (Exception ignored) {}
+            }
+            PangGuaiApi.Unlock u = PangGuaiApi.unlock(t, skuId);
+            // 等待使用结束，最多约 5 分钟
+            String finalOrder = u.orderNo;
+            for (int i = 0; i < 300; i++) {
+                Thread.sleep(1000);
+                PangGuaiApi.Sync s = PangGuaiApi.sync(t, skuId);
+                if (s.workStatus != 2) {
+                    if (!s.identify.isEmpty()) finalOrder = s.identify;
+                    break;
+                }
+            }
+            String orderId = PangGuaiApi.createAfterPay(t, finalOrder);
+            return "已启动接水，订单 " + finalOrder + (orderId.isEmpty() ? "" : " / " + orderId);
+        }, result -> {
+            setMessage(result, false);
+            Toast.makeText(activity, "接水完成", Toast.LENGTH_LONG).show();
+            loadDevices(true);
+        }, e -> setMessage(safeError(e), true));
+    }
+}
