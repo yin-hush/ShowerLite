@@ -799,14 +799,32 @@ public class MainActivity extends Activity {
     private void showMoreMenu(View anchor) {
         PopupMenu popup = new PopupMenu(this, anchor);
         popup.getMenu().add("支付方式");
+        popup.getMenu().add("复制 Token（CK）");
         popup.getMenu().add("退出登录");
         popup.setOnMenuItemClickListener(item -> {
             String title = item.getTitle().toString();
             if (title.equals("支付方式")) showHuiPayDialog();
+            else if (title.equals("复制 Token（CK）")) copyHuiToken();
             else logout();
             return true;
         });
         popup.show();
+    }
+
+    /** 复制慧生活登录凭证，供网页版「用 Token 登录」等场景使用。 */
+    private void copyHuiToken() {
+        try {
+            String t = store.token();
+            if (t == null || t.isEmpty()) {
+                Toast.makeText(this, "尚未登录慧生活", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("token", t));
+            Toast.makeText(this, "Token 已复制，可粘贴到网页版「用 Token 登录」", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "复制失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showHuiPayDialog() {

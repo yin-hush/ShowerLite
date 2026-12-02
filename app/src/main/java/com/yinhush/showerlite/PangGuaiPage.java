@@ -642,16 +642,29 @@ final class PangGuaiPage {
         popup.getMenu().add("支付方式");
         popup.getMenu().add("查看余额");
         popup.getMenu().add("设备诊断");
+        popup.getMenu().add("复制 Token（CK）");
         popup.getMenu().add("退出登录");
         popup.setOnMenuItemClickListener(item -> {
             String t = item.getTitle().toString();
             if (t.equals("支付方式")) showPayMethod();
             else if (t.equals("查看余额")) loadBalance();
             else if (t.equals("设备诊断")) showDiagnostic();
+            else if (t.equals("复制 Token（CK）")) copyPgToken();
             else logout();
             return true;
         });
         popup.show();
+    }
+
+    /** 复制胖乖登录 Token，供网页版等场景使用。 */
+    private void copyPgToken() {
+        if (token == null || token.isEmpty()) {
+            Toast.makeText(activity, "尚未登录胖乖生活", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("token", token));
+        Toast.makeText(activity, "Token 已复制", Toast.LENGTH_SHORT).show();
     }
 
     /** 显示最近一次「最近设备」接口原始返回，便于排查拉不到设备的问题。 */
