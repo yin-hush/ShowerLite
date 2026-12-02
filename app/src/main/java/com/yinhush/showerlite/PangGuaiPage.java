@@ -591,10 +591,14 @@ final class PangGuaiPage {
                 ? "（尚未请求）" : PangGuaiApi.lastDevicesRaw;
         String sku = PangGuaiApi.lastSkusRaw.isEmpty()
                 ? "（尚未请求）" : PangGuaiApi.lastSkusRaw;
+        String sync = PangGuaiApi.lastSyncRaw.isEmpty()
+                ? "（尚未请求）" : PangGuaiApi.lastSyncRaw;
         if (dev.length() > 1200) dev = dev.substring(0, 1200) + "\n…（已截断）";
         if (sku.length() > 1200) sku = sku.substring(0, 1200) + "\n…（已截断）";
+        if (sync.length() > 1200) sync = sync.substring(0, 1200) + "\n…（已截断）";
         String raw = "【最近设备 latestUsed】\n" + dev
-                + "\n\n【SKU skus】\n" + sku;
+                + "\n\n【SKU skus】\n" + sku
+                + "\n\n【状态 sync】\n" + sync;
         TextView box = new TextView(activity);
         box.setText(raw);
         box.setTextSize(11);
@@ -758,12 +762,7 @@ final class PangGuaiPage {
 
     private void startWater(final PangGuaiApi.Device device) {
         if (busy) return;
-        final String t = token;
-        final String method = store.pgPayMethod();
-        new AlertDialog.Builder(activity).setTitle("开始使用")
-                .setMessage("设备：" + device.name + "\n支付方式：" + ("15".equals(method) ? "支付宝免密" : "通道 " + method))
-                .setNegativeButton("取消", null)
-                .setPositiveButton("继续", (a, w) -> fetchSkusAndStart(t, device, method)).show();
+        fetchSkusAndStart(token, device, store.pgPayMethod());
     }
 
     /** 先取 SKU（出水口）列表，多个出水口让用户选，再启动。 */

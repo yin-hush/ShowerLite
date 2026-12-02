@@ -34,6 +34,7 @@ final class PangGuaiApi {
     /** 最近一次原始响应，供 App 内诊断展示。 */
     static String lastDevicesRaw = "";
     static String lastSkusRaw = "";
+    static String lastSyncRaw = "";
 
     static final class Result {
         final int code;
@@ -291,9 +292,13 @@ final class PangGuaiApi {
 
     static Sync sync(String token, String skuId) throws Exception {
         Result r = request("goods/water/sync", f("skuId", skuId, "token", token), token, false);
+        lastSyncRaw = r.raw;
         if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "状态查询失败" : r.msg);
-        JSONObject d = r.data();
-        if (d == null) throw new Exception("状态响应异常");
+        // 参考官方脚本：data 可能缺失或为 null，此时按空对象处理，workStatus 视为 -1（非工作中）
+        JSONObject d = null;
+        Object raw = r.rawData();
+        if (raw instanceof JSONObject) d = (JSONObject) raw;
+        if (d == null) return new Sync(-1, "");
         return new Sync(d.optInt("workStatus", -1), d.optString("identify", ""));
     }
 
