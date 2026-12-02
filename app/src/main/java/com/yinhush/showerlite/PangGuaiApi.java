@@ -61,7 +61,7 @@ final class PangGuaiApi {
         Sync(int workStatus, String identify) { this.workStatus = workStatus; this.identify = identify; }
     }
 
-    private PangGuaiApi() {}
+    PangGuaiApi() {}
 
     private static Result request(String path, Map<String, String> fields, String token, boolean loginApi)
             throws Exception {
@@ -150,8 +150,10 @@ final class PangGuaiApi {
             if (!goodsId.isEmpty() && !hasDevice(out, goodsId)) {
                 out.add(new Device(goodsId, o.optString("goodsName", "饮水设备")));
             }
-            for (String k : o.keySet()) {
-                try { collectDevices(o.get(k), out); } catch (Exception ignored) {}
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                try { collectDevices(o.opt(k), out); } catch (Exception ignored) {}
             }
         } else if (node instanceof JSONArray) {
             JSONArray a = (JSONArray) node;
