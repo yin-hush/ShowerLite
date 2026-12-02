@@ -1,0 +1,900 @@
+package com.yinhush.showerlite;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Space;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+/** 淋浴助手：只保留淋浴控制与常用设备，去掉官方 App 的广告和积分任务。 */
+public class MainActivity extends Activity {
+    private static final int BLUE = 0xFF1976D2;
+    private static final int RED = 0xFFE53935;
+    private static final int GREEN = 0xFF2E7D32;
+    private static final int GRAY = 0xFF6B7280;
+    private static final int INK = 0xFF1A1C1E;
+    private static final int CARD = 0xFFFFFFFF;
+    private static final int BG = 0xFFF5F8FC;
+
+    private Store store;
+    private final IlifeApi api = new IlifeApi();
+    private String token = "", phone = "", message = "", wallet = "";
+    private List<Device> devices = new ArrayList<>();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private int generation, captchaGeneration;
+    private boolean busy, foreground, loginPage, syncing;
+    private boolean showerTab = true;
+    private long lastPoll;
+    private String captchaKey = "";
+    private boolean captchaReady;
+
+    private FrameLayout root;
+    private TextView notice, accountLabel, balanceLabel;
+    private EditText phoneInput, captchaInput, smsInput;
+    private Button smsButton, loginButton;
+    private ImageView captchaImage;
+    private LinearLayout deviceList;
+    private View emptyView;
+    private View tabShower, tabAll;
+    private TextView tabShowerText, tabAllText;
+    private Button refreshButton;
+    private AlertDialog addDialog;
+
+    private int dp(float n) { return (int) (getResources().getDisplayMetrics().density * n + .5f); }
+
+    private TextView text(String s, int size, int color) {
+        TextView v = new TextView(this);
+        v.setText(s);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        return v;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private int alpha(int color, int a) { return (color & 0x00FFFFFF) | (a << 24); }
+
+    private void gap(LinearLayout l, int h) {
+        Space s = new Space(this);
+        l.addView(s, new LinearLayout.LayoutParams(1, dp(h)));
+    }
+
+    private Button button(String label, boolean primary, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setMinHeight(dp(46));
+        b.setPadding(dp(14), 0, dp(14), 0);
+        b.setTextColor(primary ? Color.WHITE : BLUE);
+        b.setStateListAnimator(null);
+        b.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(alpha(primary ? Color.WHITE : BLUE, 40)),
+                shape(primary ? BLUE : 0xFFE3F2FD, 22), null));
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private void setText(TextView v, String s) {
+        if (!TextUtils.equals(v.getText(), s)) v.setText(s);
+    }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        store = new Store(this);
+        phone = store.phone();
+        try {
+            token = store.token();
+        } catch (Exception e) {
+            message = "本机登录信息无法读取，请重新验证手机号";
+        }
+        devices = store.devices(phone);
+        wallet = store.wallet(phone);
+        if (token.isEmpty() || store.reauth()) showLogin();
+        else showHome();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        handler.removeCallbacks(ticker);
+        handler.post(ticker);
+        if (!loginPage && !devices.isEmpty()) refresh(false);
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        handler.removeCallbacks(ticker);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        generation++;
+        worker.shutdownNow();
+        handler.removeCallbacksAndMessages(null);
+        if (addDialog != null && addDialog.isShowing()) addDialog.dismiss();
+        super.onDestroy();
+    }
+
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (!foreground) return;
+            updateCooldown();
+            if (!loginPage && !busy && !syncing && !devices.isEmpty()
+                    && SystemClock.elapsedRealtime() - lastPoll >= 3000) {
+                lastPoll = SystemClock.elapsedRealtime();
+                pollDevices();
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    private void mount() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(),
+                    in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
+            return in.consumeSystemWindowInsets();
+        });
+        setContentView(root);
+        root.requestApplyInsets();
+    }
+
+    private EditText field(String hint, int type) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setTextSize(16);
+        e.setTextColor(INK);
+        e.setHintTextColor(GRAY);
+        e.setHint(hint);
+        e.setInputType(type);
+        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable d = shape(CARD, 10);
+        d.setStroke(dp(1), 0xFFDDE3EA);
+        e.setBackground(d);
+        e.setMinHeight(dp(52));
+        return e;
+    }
+
+    private void label(LinearLayout l, String s) {
+        TextView v = text(s, 13, GRAY);
+        v.setPadding(dp(2), 0, 0, dp(6));
+        l.addView(v);
+    }
+
+    // ---------- 登录页 ----------
+
+    private void showLogin() {
+        generation++;
+        loginPage = true;
+        captchaGeneration++;
+        mount();
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        root.addView(scroll);
+        LinearLayout body = column();
+        body.setPadding(dp(24), dp(28), dp(24), dp(24));
+        scroll.addView(body);
+
+        TextView brand = text("淋浴助手", 15, BLUE);
+        brand.setTypeface(null, Typeface.BOLD);
+        body.addView(brand);
+        gap(body, 26);
+        TextView title = text("无广告 · 只保留淋浴", 27, INK);
+        title.setTypeface(null, Typeface.BOLD);
+        body.addView(title);
+        gap(body, 10);
+        body.addView(text("使用慧生活798手机号登录，凭证仅保存在本机。", 14, GRAY));
+        gap(body, 28);
+
+        label(body, "手机号");
+        phoneInput = field("请输入11位手机号", InputType.TYPE_CLASS_PHONE);
+        phoneInput.setText(phone);
+        body.addView(phoneInput);
+        gap(body, 16);
+
+        label(body, "图形验证码");
+        LinearLayout captchaRow = row();
+        captchaInput = field("输入图中字符", InputType.TYPE_CLASS_TEXT);
+        captchaRow.addView(captchaInput, new LinearLayout.LayoutParams(0, dp(52), 1));
+        captchaImage = new ImageView(this);
+        captchaImage.setBackground(shape(Color.WHITE, 10));
+        captchaImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        captchaImage.setContentDescription("图形验证码，点击更换");
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(110), dp(52));
+        cp.leftMargin = dp(10);
+        captchaRow.addView(captchaImage, cp);
+        captchaImage.setOnClickListener(v -> { if (!busy) loadCaptcha(); });
+        body.addView(captchaRow);
+        TextView retry = text("点击图片更换验证码", 11, GRAY);
+        retry.setPadding(0, dp(6), 0, 0);
+        retry.setOnClickListener(v -> { if (!busy) loadCaptcha(); });
+        body.addView(retry);
+        gap(body, 16);
+
+        label(body, "短信验证码");
+        LinearLayout smsRow = row();
+        smsInput = field("请输入短信验证码", InputType.TYPE_CLASS_NUMBER);
+        smsRow.addView(smsInput, new LinearLayout.LayoutParams(0, dp(52), 1));
+        smsButton = button("获取验证码", false, v -> sendSms());
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, dp(46));
+        sp.leftMargin = dp(10);
+        smsRow.addView(smsButton, sp);
+        body.addView(smsRow);
+        gap(body, 22);
+
+        loginButton = button("登录", true, v -> doLogin());
+        body.addView(loginButton, new LinearLayout.LayoutParams(-1, dp(50)));
+        gap(body, 12);
+        notice = text(message, 13, GRAY);
+        body.addView(notice);
+        gap(body, 18);
+        body.addView(text("删除设备只移除本应用快捷入口，不影响账号收藏。", 11, GRAY));
+
+        updateCooldown();
+        loadCaptcha();
+    }
+
+    private void loadCaptcha() {
+        final int ticket = ++captchaGeneration;
+        final int epoch = generation;
+        final String key = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        captchaKey = key;
+        captchaReady = false;
+        updateCooldown();
+        worker.execute(() -> {
+            try {
+                final android.graphics.Bitmap bmp = api.captcha(key);
+                handler.post(() -> {
+                    if (epoch != generation || ticket != captchaGeneration || !loginPage) return;
+                    captchaImage.setImageBitmap(bmp);
+                    captchaReady = true;
+                    updateCooldown();
+                });
+            } catch (Exception e) {
+                handler.post(() -> {
+                    if (epoch == generation && ticket == captchaGeneration && loginPage) {
+                        setMessage("图形验证码加载失败，点击图片重试", false);
+                    }
+                });
+            }
+        });
+    }
+
+    private void updateCooldown() {
+        if (!loginPage || smsButton == null) return;
+        long left = Math.max(0, (store.cooldown() - System.currentTimeMillis() + 999) / 1000);
+        setText(smsButton, left > 0 ? left + "秒后重发" : "获取验证码");
+        smsButton.setEnabled(!busy && left == 0 && captchaReady);
+        if (loginButton != null) loginButton.setEnabled(!busy);
+    }
+
+    private void setMessage(String s, boolean toast) {
+        message = s;
+        if (notice != null) setText(notice, s);
+        if (toast) Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed) {
+        if (busy) return;
+        busy = true;
+        updateCooldown();
+        updateRefreshButton();
+        final int epoch = generation;
+        worker.execute(() -> {
+            try {
+                T result = task.call();
+                handler.post(() -> {
+                    if (epoch != generation || isFinishing()) return;
+                    busy = false;
+                    done.accept(result);
+                    updateCooldown();
+                    updateRefreshButton();
+                });
+            } catch (Exception error) {
+                handler.post(() -> {
+                    if (epoch != generation || isFinishing()) return;
+                    busy = false;
+                    if (!handleExpired(error)) failed.accept(error);
+                    updateCooldown();
+                    updateRefreshButton();
+                });
+            }
+        });
+    }
+
+    private boolean handleExpired(Exception error) {
+        if (!(error instanceof IlifeApi.ApiException)) return false;
+        if (!((IlifeApi.ApiException) error).result.expired()) return false;
+        store.expire();
+        setMessage(error.getMessage(), true);
+        showLogin();
+        return true;
+    }
+
+    private String safeError(Exception e) {
+        if (e instanceof IlifeApi.ApiException) return e.getMessage();
+        if (e instanceof java.net.SocketTimeoutException) return "连接超时，请重试";
+        if (e instanceof java.net.UnknownHostException) return "网络不可用，请检查连接";
+        return e.getMessage() == null ? "操作失败，请稍后重试" : e.getMessage();
+    }
+
+    private void sendSms() {
+        if (busy || !captchaReady || store.cooldown() > System.currentTimeMillis()) return;
+        final String p = phoneInput.getText().toString().trim();
+        final String c = captchaInput.getText().toString().trim();
+        final String key = captchaKey;
+        if (!p.matches("1[0-9]{10}")) { phoneInput.setError("请输入正确的手机号"); return; }
+        if (c.isEmpty()) { captchaInput.setError("请填写图形验证码"); return; }
+        job(() -> {
+            IlifeApi.Result r = api.sms(p, c, key);
+            r.require();
+            return r;
+        }, r -> {
+            store.cooldown(System.currentTimeMillis() + 60000);
+            setMessage("短信已发送，请查看验证码", false);
+            updateCooldown();
+        }, e -> {
+            setMessage(safeError(e), false);
+            loadCaptcha();
+        });
+    }
+
+    private void doLogin() {
+        final String p = phoneInput.getText().toString().trim();
+        final String code = smsInput.getText().toString().trim();
+        if (!p.matches("1[0-9]{10}")) { phoneInput.setError("请输入正确的手机号"); return; }
+        if (!code.matches("[0-9]{4,8}")) { smsInput.setError("请填写短信验证码"); return; }
+        job(() -> {
+            IlifeApi.Result r = api.login(p, code);
+            r.require();
+            JSONObject al = r.data().optJSONObject("al");
+            String t = al == null ? "" : al.optString("token", "");
+            if (t.isEmpty()) throw new Exception("登录返回异常，请重试");
+            store.login(p, t);
+            return t;
+        }, t -> {
+            generation++;
+            token = t;
+            phone = p;
+            devices = store.devices(p);
+            wallet = store.wallet(p);
+            message = "";
+            showHome();
+            refresh(false);
+        }, e -> setMessage(safeError(e), false));
+    }
+
+    // ---------- 主页 ----------
+
+    private void showHome() {
+        generation++;
+        loginPage = false;
+        mount();
+        LinearLayout page = column();
+        root.addView(page, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout bar = row();
+        bar.setPadding(dp(18), dp(8), dp(14), dp(8));
+        bar.setMinimumHeight(dp(54));
+        TextView app = text("淋浴助手", 18, BLUE);
+        app.setTypeface(null, Typeface.BOLD);
+        bar.addView(app, new LinearLayout.LayoutParams(0, dp(46), 1));
+        refreshButton = button("刷新", false, v -> refresh(false));
+        bar.addView(refreshButton);
+        Button add = button("添加", false, v -> { if (!busy) addDialog(""); });
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, dp(46));
+        ap.leftMargin = dp(8);
+        bar.addView(add, ap);
+        page.addView(bar);
+
+        accountLabel = text("", 13, GRAY);
+        accountLabel.setPadding(dp(20), 0, dp(20), 0);
+        page.addView(accountLabel);
+        balanceLabel = text("", 13, GRAY);
+        balanceLabel.setPadding(dp(20), dp(4), dp(20), 0);
+        page.addView(balanceLabel);
+        notice = text("", 13, GRAY);
+        notice.setPadding(dp(20), dp(6), dp(20), 0);
+        page.addView(notice);
+        gap(page, 10);
+
+        LinearLayout tabs = row();
+        tabs.setPadding(dp(16), 0, dp(16), 0);
+        tabShower = tab(tabs, "淋浴", true);
+        tabAll = tab(tabs, "常用设备", false);
+        page.addView(tabs);
+        gap(page, 8);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(8), dp(16), dp(24));
+        scroll.addView(body);
+
+        emptyView = emptyCard();
+        body.addView(emptyView);
+        deviceList = column();
+        body.addView(deviceList);
+
+        renderDevices();
+        updateRefreshButton();
+    }
+
+    private View tab(LinearLayout parent, String label, boolean active) {
+        TextView v = text(label, 15, active ? Color.WHITE : BLUE);
+        v.setGravity(Gravity.CENTER);
+        v.setTypeface(null, Typeface.BOLD);
+        v.setPadding(dp(14), dp(9), dp(14), dp(9));
+        v.setBackground(shape(active ? BLUE : 0xFFE3F2FD, 18));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
+        if (parent.getChildCount() > 0) lp.leftMargin = dp(8);
+        parent.addView(v, lp);
+        v.setOnClickListener(x -> {
+            showerTab = label.equals("淋浴");
+            tabShower.setBackground(shape(showerTab ? BLUE : 0xFFE3F2FD, 18));
+            tabAll.setBackground(shape(showerTab ? 0xFFE3F2FD : BLUE, 18));
+            ((TextView) tabShower).setTextColor(showerTab ? Color.WHITE : BLUE);
+            ((TextView) tabAll).setTextColor(showerTab ? BLUE : Color.WHITE);
+            renderDevices();
+        });
+        return v;
+    }
+
+    private View emptyCard() {
+        LinearLayout box = column();
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(20), dp(40), dp(20), dp(40));
+        box.setBackground(shape(CARD, 18));
+        TextView t = text("还没有设备", 18, INK);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        box.addView(t);
+        gap(box, 8);
+        TextView s = text("点击右上角「添加」输入设备编号\n或先到慧生活798收藏设备后刷新", 13, GRAY);
+        s.setGravity(Gravity.CENTER);
+        box.addView(s);
+        return box;
+    }
+
+    private void renderDevices() {
+        if (loginPage || deviceList == null) return;
+        setText(accountLabel, maskPhone(phone));
+        setText(balanceLabel, wallet.isEmpty() ? "" : "钱包：" + wallet);
+        setText(notice, message);
+        List<Device> shown = new ArrayList<>();
+        for (Device d : devices) if (!showerTab || d.isShower()) shown.add(d);
+        Collections.sort(shown, (a, b) -> {
+            if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+            return a.name.compareTo(b.name);
+        });
+        emptyView.setVisibility(shown.isEmpty() ? View.VISIBLE : View.GONE);
+        deviceList.removeAllViews();
+        for (Device d : shown) deviceList.addView(deviceCard(d));
+        updateRefreshButton();
+    }
+
+    private View deviceCard(Device d) {
+        LinearLayout card = column();
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(shape(CARD, 16));
+
+        LinearLayout head = row();
+        TextView name = text(d.name, 16, INK);
+        name.setTypeface(null, Typeface.BOLD);
+        name.setMaxLines(2);
+        head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView pin = text(d.pinned ? "已置顶" : "置顶", 12, BLUE);
+        pin.setOnClickListener(v -> {
+            d.pinned = !d.pinned;
+            save();
+            renderDevices();
+        });
+        head.addView(pin);
+        card.addView(head);
+        gap(card, 6);
+
+        TextView sub = text("编号 " + d.id + "  ·  " + state(d), 12, GRAY);
+        sub.setMaxLines(1);
+        card.addView(sub);
+        gap(card, 12);
+
+        LinearLayout actions = row();
+        Button control = button(d.running ? "停止淋浴" : "开始淋浴", true, v -> control(d, !d.running));
+        control.setEnabled(!busy);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, dp(44), 1);
+        actions.addView(control, cp);
+        Button more = button("更多", false, v -> deviceMenu(d));
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(76), dp(44));
+        mp.leftMargin = dp(8);
+        actions.addView(more, mp);
+        card.addView(actions);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(10);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private String state(Device d) {
+        if (d.status < 0) return "状态检测中";
+        return d.running ? "使用中" : "在线空闲";
+    }
+
+    private void deviceMenu(Device d) {
+        new AlertDialog.Builder(this)
+                .setTitle(d.name)
+                .setItems(new String[]{"修改名称", d.pinned ? "取消置顶" : "置顶", "删除设备", "复制编号"},
+                        (a, n) -> {
+                            if (n == 0) rename(d);
+                            else if (n == 1) { d.pinned = !d.pinned; save(); renderDevices(); }
+                            else if (n == 2) remove(d);
+                            else {
+                                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                cm.setPrimaryClip(ClipData.newPlainText("设备编号", d.id));
+                                Toast.makeText(this, "编号已复制", Toast.LENGTH_SHORT).show();
+                            }
+                        })
+                .show();
+    }
+
+    private void rename(Device d) {
+        EditText input = field("设备名称", InputType.TYPE_CLASS_TEXT);
+        input.setText(d.name);
+        new AlertDialog.Builder(this).setTitle("修改名称").setView(input)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (a, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (!name.isEmpty()) {
+                        d.name = name;
+                        save();
+                        renderDevices();
+                    }
+                }).show();
+    }
+
+    private void remove(Device d) {
+        if (d.running) {
+            Toast.makeText(this, "请先停止使用", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("删除「" + d.name + "」？")
+                .setMessage("仅移除本应用快捷入口，不影响慧生活798账号收藏。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (a, w) -> {
+                    Set<String> hidden = store.hidden(phone);
+                    hidden.add(d.id);
+                    store.hidden(phone, hidden);
+                    devices.remove(d);
+                    save();
+                    renderDevices();
+                }).show();
+    }
+
+    private void addDialog(String raw) {
+        String parsed = DeviceIdParser.parse(raw);
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(10), dp(20), 0);
+        EditText id = field("设备编号", InputType.TYPE_CLASS_TEXT);
+        id.setText(parsed.isEmpty() ? raw : parsed);
+        box.addView(id);
+        gap(box, 12);
+        EditText name = field("设备名称（可选）", InputType.TYPE_CLASS_TEXT);
+        box.addView(name);
+        addDialog = new AlertDialog.Builder(this).setTitle("添加设备")
+                .setView(box).setNegativeButton("取消", null).setPositiveButton("添加", null).create();
+        addDialog.setOnDismissListener(x -> addDialog = null);
+        addDialog.setOnShowListener(x -> addDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String did = DeviceIdParser.parse(id.getText().toString());
+            if (did.isEmpty()) { id.setError("未识别到设备编号"); return; }
+            for (Device d : devices) if (d.id.equals(did)) {
+                Toast.makeText(this, "设备已添加", Toast.LENGTH_SHORT).show();
+                addDialog.dismiss();
+                return;
+            }
+            final String t = token;
+            final String label = name.getText().toString().trim();
+            addDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            job(() -> {
+                IlifeApi.Result status = api.status(t, did);
+                int value = IlifeApi.statusValue(status);
+                JSONObject dev = status.data().optJSONObject("device");
+                int dtype = dev == null ? 0 : dev.optInt("dtype", 0);
+                Device d = new Device(did, label.isEmpty() ? api.deviceName(status) : label);
+                d.dtype = dtype;
+                d.acceptStatus(value);
+                return d;
+            }, d -> {
+                Set<String> hidden = store.hidden(phone);
+                hidden.remove(d.id);
+                store.hidden(phone, hidden);
+                devices.add(d);
+                save();
+                message = "设备已添加";
+                if (addDialog != null) addDialog.dismiss();
+                renderDevices();
+            }, e -> {
+                if (addDialog != null) addDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                setMessage(safeError(e), true);
+            });
+        }));
+        addDialog.show();
+    }
+
+    private String maskPhone(String p) {
+        return p.length() == 11 ? p.substring(0, 3) + " ···· " + p.substring(7) : p;
+    }
+
+    private void save() { store.devices(phone, devices); }
+
+    private void updateRefreshButton() {
+        if (refreshButton == null) return;
+        refreshButton.setEnabled(!busy && !syncing);
+        refreshButton.setAlpha(busy || syncing ? .4f : 1f);
+    }
+
+    // ---------- 数据同步与控制 ----------
+
+    private static final class Snapshot {
+        List<Device> devices;
+        String wallet = "";
+        boolean walletLoaded;
+        String warning = "";
+    }
+
+    private void refresh(boolean silent) {
+        if (busy || syncing || loginPage) return;
+        final String t = token;
+        final int epoch = generation;
+        final List<Device> cached = new ArrayList<>();
+        for (Device d : devices) cached.add(d);
+        final Set<String> hidden = store.hidden(phone);
+        syncing = true;
+        lastPoll = SystemClock.elapsedRealtime();
+        updateRefreshButton();
+        if (!silent) setMessage("正在刷新…", false);
+
+        worker.execute(() -> {
+            Snapshot s = new Snapshot();
+            s.devices = cached;
+            try {
+                IlifeApi.Result account = api.account(t);
+                account.require();
+                try {
+                    IlifeApi.Result list = api.devices(t);
+                    list.require();
+                    JSONArray favos = list.data().optJSONArray("favos");
+                    if (favos == null) throw new Exception("设备列表响应异常");
+                    for (int i = 0; i < favos.length(); i++) {
+                        JSONObject o = favos.getJSONObject(i);
+                        String id = o.optString("id", "");
+                        if (!DeviceIdParser.valid(id) || hidden.contains(id)) continue;
+                        boolean exists = false;
+                        for (Device d : cached) if (d.id.equals(id)) exists = true;
+                        if (!exists) {
+                            Device d = new Device(id, o.optString("name", ""));
+                            JSONObject bm = o.optJSONObject("bm");
+                            d.dtype = bm == null ? 0 : bm.optInt("dtype", 0);
+                            cached.add(d);
+                        }
+                    }
+                } catch (IlifeApi.ApiException e) {
+                    if (e.result.expired()) throw e;
+                    s.warning = "部分设备未更新，请稍后刷新";
+                } catch (Exception ignored) {
+                    s.warning = "部分设备未更新，请稍后刷新";
+                }
+                for (Device d : cached) {
+                    try {
+                        d.acceptStatus(IlifeApi.statusValue(api.status(t, d.id)));
+                    } catch (IlifeApi.ApiException e) {
+                        if (e.result.expired()) throw e;
+                        d.status = -1;
+                    } catch (Exception ignored) {
+                        d.status = -1;
+                    }
+                }
+                try {
+                    IlifeApi.Result r = api.wallet(t);
+                    r.require();
+                    JSONObject data = r.data();
+                    List<JSONObject> wallets = new ArrayList<>();
+                    if (data.optJSONObject("aw") != null) wallets.add(data.getJSONObject("aw"));
+                    JSONArray eps = data.optJSONArray("eps");
+                    if (eps != null) for (int i = 0; i < eps.length(); i++) wallets.add(eps.getJSONObject(i));
+                    StringBuilder out = new StringBuilder();
+                    Set<String> seen = new HashSet<>();
+                    for (JSONObject w : wallets) {
+                        JSONObject ep = w.optJSONObject("ep");
+                        if (ep == null || !seen.add(ep.optString("id"))) continue;
+                        double amount = w.optDouble("total", w.optDouble("olCash", Double.NaN));
+                        if (Double.isNaN(amount)) continue;
+                        if (out.length() > 0) out.append(" / ");
+                        out.append(ep.optString("name", "余额"))
+                                .append(" ¥").append(String.format(Locale.CHINA, "%.2f", amount));
+                    }
+                    s.wallet = out.toString();
+                    s.walletLoaded = true;
+                } catch (IlifeApi.ApiException e) {
+                    if (e.result.expired()) throw e;
+                } catch (Exception ignored) {}
+                handler.post(() -> finishRefresh(s, epoch));
+            } catch (Exception e) {
+                handler.post(() -> {
+                    syncing = false;
+                    if (epoch != generation || isFinishing()) return;
+                    if (handleExpired(e)) return;
+                    if (!silent) setMessage(safeError(e), true);
+                    updateRefreshButton();
+                });
+            }
+        });
+    }
+
+    private void finishRefresh(Snapshot s, int epoch) {
+        syncing = false;
+        if (epoch != generation || isFinishing() || loginPage) return;
+        for (Device n : s.devices) {
+            for (Device old : devices) {
+                if (old.id.equals(n.id)) {
+                    n.pinned = old.pinned;
+                    if (!old.name.isEmpty()) n.name = old.name;
+                    if (n.dtype == 0) n.dtype = old.dtype;
+                    break;
+                }
+            }
+        }
+        devices = s.devices;
+        if (s.walletLoaded) {
+            wallet = s.wallet;
+            store.wallet(phone, wallet);
+        }
+        save();
+        if (!s.warning.isEmpty()) message = s.warning;
+        lastPoll = SystemClock.elapsedRealtime();
+        renderDevices();
+    }
+
+    private void pollDevices() {
+        final String t = token;
+        final int epoch = generation;
+        final List<String> ids = new ArrayList<>();
+        for (Device d : devices) ids.add(d.id);
+        worker.execute(() -> {
+            final java.util.Map<String, Integer> states = new java.util.HashMap<>();
+            Exception expired = null;
+            for (String id : ids) {
+                try {
+                    states.put(id, IlifeApi.statusValue(api.status(t, id)));
+                } catch (IlifeApi.ApiException e) {
+                    if (e.result.expired()) { expired = e; break; }
+                } catch (Exception ignored) {}
+            }
+            final Exception error = expired;
+            handler.post(() -> {
+                if (epoch != generation || isFinishing() || loginPage || busy) return;
+                if (error != null) { handleExpired(error); return; }
+                boolean changed = false;
+                for (Device d : devices) {
+                    Integer v = states.get(d.id);
+                    if (v != null) {
+                        boolean was = d.running;
+                        d.acceptStatus(v);
+                        if (was != d.running) changed = true;
+                    }
+                }
+                if (changed) {
+                    save();
+                    renderDevices();
+                }
+            });
+        });
+    }
+
+    private void control(Device d, boolean start) {
+        if (busy) return;
+        final String t = token;
+        final boolean was = d.running;
+        final long previousStart = d.ownStart;
+        d.running = start;
+        d.ownStart = start ? System.currentTimeMillis() : 0;
+        d.status = start ? 0 : 99;
+        setMessage(start ? "正在开启淋浴…" : "正在结束…", false);
+        renderDevices();
+        job(() -> {
+            if (start) {
+                api.enableScorePayment(t);
+                IlifeApi.Result first = api.start(t, d.id, 91);
+                if (first.ok()) return first;
+                if (first.expired() || first.code == -88 || first.code == -87 || first.code == -52) return first;
+                return api.start(t, d.id, 21);
+            }
+            return api.end(t, d.id);
+        }, r -> {
+            d.checkedAt = System.currentTimeMillis();
+            lastPoll = SystemClock.elapsedRealtime();
+            setMessage(start ? "已开启，请淋浴" : "已结束", false);
+            save();
+            renderDevices();
+        }, e -> {
+            if (e instanceof IlifeApi.ApiException) {
+                d.running = was;
+                d.ownStart = previousStart;
+                d.status = was ? 0 : 99;
+            } else {
+                d.running = start || was;
+                d.ownStart = d.running ? System.currentTimeMillis() : 0;
+                setMessage("操作结果未确认，正在自动检测；可用机身按钮停止", false);
+            }
+            save();
+            renderDevices();
+            setMessage(safeError(e), true);
+        });
+    }
+}
