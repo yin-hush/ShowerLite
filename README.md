@@ -62,7 +62,7 @@ goods/latestUsed      最近设备        goods/normal/skus       查询 SKU
 
 ## 构建
 
-推送到 GitHub 由 Actions 自动构建：`app/` 改动构建 APK（`android.yml`），`web/` 改动部署 Pages（`pages.yml`），纯文档改动不触发任何工作流。
+推送到 GitHub 由 Actions 自动构建：`app/` 改动构建 APK（`android.yml`），`web/` 改动部署 Pages（`pages.yml`），纯文档改动不触发任何工作流。构建产物不入库（`ShowerLite-release.apk` 由脚本忽略），避免"下载了新 APK → 又触发一次构建"。
 
 ```bash
 python _local/push.py "说明"
