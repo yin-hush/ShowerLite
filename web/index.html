@@ -97,7 +97,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.5';
+var VERSION='1.5.6';
 var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
 function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
 function modShow(k){return load('mod_'+k+'_show',true)}
@@ -833,12 +833,75 @@ async function pgStart(d){
     if(Array.isArray(arr))arr.forEach(function(o){var id=o.skuId||o.id;if(id)skus.push({id:String(id),name:o.name||o.skuName||o.feature||('出水口'+(skus.length+1))})});
     if(!skus.length)throw new Error('未获取到 skuId');
     busy=false;
-    if(skus.length===1){pgDoStart(t,d,skus[0]);return}
-    dialog('选择出水口',el('div',{},skus.map(function(s){
-      return el('button',{class:'opt',text:s.name+'（'+s.id+'）',onclick:function(){$('#modal').classList.remove('show');pgDoStart(t,d,s)}});
-    })),[{t:'取消'}]);
+    pgSkuDialog(t,d,skus);
   }catch(e){if(window._pgNotice)window._pgNotice.textContent=e.message||'启动失败';toast(e.message||'启动失败');busy=false}
 }
+/* 出水口选择：每个出水口给「立即接水 / 延迟 mm:ss」，延迟时长可就地修改 */
+function pgDelaySec(){var v=parseInt(load('pg_delay',30),10);return isNaN(v)?30:Math.max(5,Math.min(300,v))}
+function mmss(s){var m=Math.floor(s/60),r=s%60;return (m<10?'0':'')+m+':'+(r<10?'0':'')+r}
+function pgSkuDialog(t,d,skus){
+  var delay=pgDelaySec(),delayBtns=[];
+  var box=el('div');
+  skus.forEach(function(s){
+    var card=el('div',{class:'mrow',style:'display:block'});
+    card.appendChild(el('div',{text:s.name+'（'+s.id+'）',style:'font-weight:700;margin-bottom:8px'}));
+    var row=el('div',{style:'display:flex;gap:8px'});
+    var now=el('button',{class:'primary',text:'立即接水',style:'flex:1',onclick:function(){
+      $('#modal').classList.remove('show');pgCancelTimer();pgDoStart(t,d,s);
+    }});
+    var later=el('button',{text:'延迟 '+mmss(delay),style:'flex:1',onclick:function(){
+      save('pg_delay',delay);$('#modal').classList.remove('show');pgSchedule(t,d,s,delay);
+    }});
+    delayBtns.push(later);
+    row.appendChild(now);row.appendChild(later);
+    card.appendChild(row);
+    box.appendChild(card);
+  });
+  // 延迟时长：分 + 秒，改完立即反映到按钮上
+  var mIn=el('input',{type:'number',min:'0',max:'5',value:String(Math.floor(delay/60)),style:'width:56px'});
+  var sIn=el('input',{type:'number',min:'0',max:'59',value:String(delay%60),style:'width:56px'});
+  function syncDelay(){
+    var m=Math.max(0,Math.min(5,parseInt(mIn.value,10)||0));
+    var s=Math.max(0,Math.min(59,parseInt(sIn.value,10)||0));
+    delay=Math.max(5,Math.min(300,m*60+s));
+    delayBtns.forEach(function(b){b.textContent='延迟 '+mmss(delay)});
+  }
+  mIn.oninput=syncDelay;sIn.oninput=syncDelay;
+  var edit=el('div',{class:'muted',style:'margin-top:10px;display:flex;align-items:center;gap:6px'});
+  edit.appendChild(el('span',{text:'延迟时长'}));
+  edit.appendChild(mIn);edit.appendChild(el('span',{text:'分'}));
+  edit.appendChild(sIn);edit.appendChild(el('span',{text:'秒'}));
+  box.appendChild(edit);
+  dialog('选择出水口',box,[{t:'取消'}]);
+}
+/* 延迟到点自动接水；倒计时显示在提示行，点提示行可取消 */
+function pgSchedule(t,d,sku,sec){
+  pgCancelTimer();
+  var left=sec,notice=window._pgNotice;
+  function paint(){
+    if(!notice)return;
+    notice.textContent='已预约 '+mmss(left)+' 后接水 · '+sku.name+'（点此取消）';
+    notice.onclick=pgCancelTimer;
+  }
+  paint();
+  var id=setInterval(function(){
+    left--;
+    if(left<=0){
+      clearInterval(id);_pgTimer=null;
+      if(notice){notice.onclick=null;notice.textContent='延迟时间到，正在开始接水…'}
+      pgDoStart(t,d,sku);return;
+    }
+    paint();
+  },1000);
+  _pgTimer={id:id};
+  toast('已预约 '+mmss(sec)+' 后接水');
+}
+function pgCancelTimer(){
+  if(_pgTimer){clearInterval(_pgTimer.id);_pgTimer=null}
+  if(window._pgNotice){window._pgNotice.onclick=null;window._pgNotice.textContent=''}
+}
+var _pgTimer=null;
+
 async function pgDoStart(t,d,sku){
   busy=true;if(window._pgNotice)window._pgNotice.textContent='正在解锁…';
   try{
@@ -899,12 +962,35 @@ function pgDeviceAction(d,i){
   else{dialog('删除 '+(d.name||'设备')+'？','仅删除本机快捷入口，不影响账号设备。',[{t:'取消'},{t:'删除',fn:function(){
     store.pg.devices=store.pg.devices.filter(function(x){return x!==d});save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList()}}])}
 }
+function copyText(s){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    return navigator.clipboard.writeText(s).catch(function(){return fallbackCopy(s)});
+  }
+  return fallbackCopy(s);
+}
+function fallbackCopy(s){
+  return new Promise(function(res){
+    try{
+      var ta=document.createElement('textarea');
+      ta.value=s;ta.style.position='fixed';ta.style.left='-9999px';
+      document.body.appendChild(ta);ta.select();document.execCommand('copy');
+      document.body.removeChild(ta);
+    }catch(e){}
+    res();
+  });
+}
 function pgMore(){
   dialog('胖乖生活 · 更多',el('div',{},[
     el('button',{class:'opt',text:'支付方式：'+(load('pg_pay','15')==='15'?'支付宝免密 · 小票':'自定义通道 '+load('pg_pay',''))+(load('pg_use_points',true)?' · 积分抵扣开':' · 积分抵扣关'),onclick:function(){setTimeout(pgPayDialog,50)}}),
+    el('button',{class:'opt',text:'复制 Token（CK）',onclick:function(){
+      var tk=store.pg.token||'';
+      if(!tk){toast('当前未登录');return}
+      copyText(tk).then(function(){toast('已复制，可粘贴到网页版的「用 Token 登录」')});
+    }}),
     el('button',{class:'opt',text:'设备诊断',onclick:function(){setTimeout(pgDiag,50)}}),
     el('button',{class:'opt',text:'退出胖乖登录',onclick:function(){setTimeout(function(){
       dialog('退出胖乖登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
+        pgCancelTimer();
         drop('pg_token');drop('pg_phone');store.pg.token='';store.pg.phone='';render()}}]);},50)}})
   ]),[{t:'关闭'}]);
 }
@@ -969,7 +1055,8 @@ var NOTES_FALLBACK='· 胖乖生活充值请在支付宝「胖乖生活」小程
    jsDelivr 作为备用源（国内有时 raw 域名不可达）。 */
 var NOTES_URLS=[
   'https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md',
-  'https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md'
+  'https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md',
+  'https://gh-proxy.com/https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md'
 ];
 function fetchText(url,ms){
   return new Promise(function(resolve){
@@ -984,18 +1071,40 @@ function fetchText(url,ms){
 async function loadNotes(){
   for(var i=0;i<NOTES_URLS.length;i++){
     var txt=await fetchText(NOTES_URLS[i],i===0?3000:2500);
-    if(txt){save('notes_cache',txt);return {text:txt,fresh:true}}
+    if(txt){save('notes_cache',txt);save('notes_ts',Date.now());return {text:txt,fresh:true}}
   }
   return {text:load('notes_cache',NOTES_FALLBACK),fresh:false};
 }
+function agoText(ts){
+  if(!ts)return '';
+  var m=Math.floor((Date.now()-ts)/60000);
+  if(m<1)return '刚刚';
+  if(m<60)return m+' 分钟前';
+  var h=Math.floor(m/60);
+  if(h<24)return h+' 小时前';
+  return Math.floor(h/24)+' 天前';
+}
 function showUsage(){
-  var box=el('div',{style:'font-size:13px;line-height:1.75;white-space:pre-wrap;max-height:55vh;overflow:auto;word-break:break-word'});
-  box.textContent='正在读取最新说明…';
+  var body=el('div',{style:'font-size:13px;line-height:1.75;white-space:pre-wrap;max-height:52vh;overflow:auto;word-break:break-word'});
+  var status=el('div',{class:'muted',style:'margin-top:10px'});
+  var retry=el('span',{text:'重新获取',style:'text-decoration:underline;cursor:pointer'});
+  var box=el('div',{},[body,status]);
   dialog('使用说明',box,[{t:'关闭'}]);
-  (async function(){
-    var r=await loadNotes();
-    box.textContent=r.text+(r.fresh?'':'\n\n（网络不可用，显示上次保存的说明）');
-  })();
+  function go(){
+    body.textContent='正在读取最新说明…';status.textContent='';
+    loadNotes().then(function(r){
+      body.textContent=r.text;
+      if(r.fresh){
+        status.textContent='已获取最新说明';
+      }else{
+        status.textContent='更新失败（三个源都不通，请检查网络/代理），下面显示上次保存的版本'
+          +(load('notes_ts',0)?'（'+agoText(load('notes_ts',0))+'）':'')+'　';
+        status.appendChild(retry);
+        retry.onclick=go;
+      }
+    });
+  }
+  go();
 }
 function themeName(){var t=load('theme','light');return t==='dark'?'暗色':t==='auto'?'跟随系统':'亮色'}
 function setTheme(t){save('theme',t);applyTheme();render();toast('已切换为'+themeName())}
