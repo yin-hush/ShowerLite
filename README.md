@@ -55,7 +55,7 @@ goods/latestUsed      最近设备        goods/normal/skus       查询 SKU
 访问 <https://yin-hush.github.io/ShowerLite/>，Safari「分享 → 添加到主屏幕」即可全屏运行；也可把 `web/index.html` 存进「文件」用 Safari 打开，完全离线。功能与 App 基本一致。
 
 - 慧生活：先安卓版登录 →「更多 → 复制 Token（CK）」→ 网页版「用 Token 登录」
-- 胖乖生活：网页短信登录正常，也支持 Token 登录
+- 胖乖生活：网页短信登录正常，也支持 Token 登录；「更多」里可复制 Token，出水口支持「立即接水 / 延迟接水」
 - 退出登录会清除本机 localStorage 里的 Token；扫码依赖摄像头权限，`file://` 下可用「手动输入编号」代替
 
 使用说明放在仓库根目录 `notes.md`，App 与网页打开「使用说明」时在线读取，改它不需要发版。
