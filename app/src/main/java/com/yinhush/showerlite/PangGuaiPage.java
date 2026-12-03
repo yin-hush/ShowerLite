@@ -750,31 +750,38 @@ final class PangGuaiPage {
     }
 
     private void showPayMethod() {
-        final String[] labels = {"支付宝免密（推荐）", "自定义通道"};
-        String current = store.pgPayMethod();
-        int checked = "15".equals(current) ? 0 : 1;
+        final String current = store.pgPayMethod();
+        final boolean points = store.pgUsePoints();
+        String[] labels = {
+                (("15".equals(current) ? "✓ " : "  ") + "支付宝免密（默认，method 15）"),
+                (("15".equals(current) ? "  " : "✓ ") + "自定义通道（云闪付等，填 method 值）"),
+                (points ? "✓ " : "  ") + "积分抵扣（有积分时优先抵扣）"
+        };
         new AlertDialog.Builder(activity).setTitle("胖乖默认支付方式")
-                .setSingleChoiceItems(labels, checked, (a, which) -> {
+                .setItems(labels, (a, which) -> {
                     if (which == 0) {
                         store.pgPayMethod("15");
                         Toast.makeText(activity, "已设为支付宝免密", Toast.LENGTH_SHORT).show();
-                        a.dismiss();
-                    } else {
+                    } else if (which == 1) {
                         EditText input = new EditText(activity);
                         input.setInputType(InputType.TYPE_CLASS_NUMBER);
-                        input.setText(current);
+                        input.setText("15".equals(current) ? "15" : current);
                         new AlertDialog.Builder(activity).setTitle("支付通道 method")
-                                .setMessage("输入服务端识别的 method 数值，默认 15 为支付宝免密。")
+                                .setMessage("填入服务端识别的 method 数值：15=支付宝免密；"
+                                        + "云闪付等其它通道请填官方对应的数值（不确定就保持 15）。")
                                 .setView(input)
                                 .setNegativeButton("取消", null)
                                 .setPositiveButton("保存", (b, w) -> {
                                     String v = input.getText().toString().trim();
                                     if (!v.isEmpty()) store.pgPayMethod(v);
                                 }).show();
-                        a.dismiss();
+                    } else {
+                        store.pgUsePoints(!points);
+                        Toast.makeText(activity, !points ? "已开启积分抵扣" : "已关闭积分抵扣",
+                                Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("取消", null).show();
+                .setNegativeButton("关闭", null).show();
     }
 
     private void logout() {
@@ -1091,7 +1098,7 @@ final class PangGuaiPage {
             if (!imei.isEmpty()) {
                 try { PangGuaiApi.checkLocation(t, imei); } catch (Exception ignored) {}
             }
-            return PangGuaiApi.unlock(t, skuId);
+            return PangGuaiApi.unlock(t, skuId, store.pgUsePoints());
         }, u -> {
             // 解锁成功：立即提示 + 刷新状态，界面恢复可操作
             showUnlockSuccess(device, skuName);

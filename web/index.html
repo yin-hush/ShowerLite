@@ -82,11 +82,7 @@ input:focus{border-color:var(--blue)}
 <body>
 <div id="head"><span class="title">校园生活</span><span class="spacer"></span><span class="muted" id="ver"></span></div>
 <div id="main"></div>
-<div id="nav">
-  <button class="navbtn on" data-m="0">慧生活</button>
-  <button class="navbtn" data-m="1">胖乖生活</button>
-  <button class="navbtn" data-m="2">设置</button>
-</div>
+<div id="nav"></div>
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
 <div class="toast" id="toast"></div>
 
@@ -97,8 +93,16 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.0';
-var module=Number(sessionStorage.getItem('campus_mod')||0);
+var VERSION='1.5.1';
+var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
+function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
+function modShow(k){return load('mod_'+k+'_show',true)}
+var module=(function(){
+  var saved=sessionStorage.getItem('campus_mod');
+  var map={'0':'hui','1':'pg','2':'settings'};
+  var m=map[saved]||saved||'hui';
+  return (m==='hui'||m==='pg'||m==='settings')?m:'hui';
+})();
 var store={};
 var busy=false;
 var lastHash='';
@@ -616,7 +620,7 @@ async function startScan(){
   }catch(e){dialog('无法打开摄像头','请在系统设置里允许本网页使用相机，或手动输入设备编号。',[{t:'知道了'}])}
 }
 function handleScan(code){
-  if(module===0){
+  if(module==='hui'){
     var did=parseDid(code);
     if(!did){toast('未识别到设备编号');return}
     if(store.hui.devices.some(function(d){return d.id===did})){toast('设备已在列表');return}
@@ -839,7 +843,8 @@ async function pgDoStart(t,d,sku){
     var method=load('pg_pay','15');
     try{await qk('payChannelRoute/addUserAfterPayChannel',{method:method},t)}catch(e){}
     if(imei){try{await qk('orderRisk/isCheckLocation',{categoryCode:'04',imei:imei},t)}catch(e){}}
-    var promo='[{"assetId":"0","oldPromotionId":"","orgId":"0","promotionId":"0","promotionType":"-6"},{"assetId":"0","oldPromotionId":"","orgId":"0","promotionId":"0","promotionType":"-7"},{"assetId":"0","oldPromotionId":"0","orgId":"0","promotionId":"0","promotionType":"8"}]';
+    var promo='[{"assetId":"0","oldPromotionId":"","orgId":"0","promotionId":"0","promotionType":"-6"},{"assetId":"0","oldPromotionId":"","orgId":"0","promotionId":"0","promotionType":"-7"}'
+      +(load('pg_use_points',true)?',{"assetId":"0","oldPromotionId":"0","orgId":"0","promotionId":"0","promotionType":"8"}':'')+']';
     var uj=await qk('goods/water/unlock',{skuId:sku.id,promotions:promo},t);
     if(!qkOk(uj))throw new Error(qkMsg(uj));
     var order=(uj.data&&uj.data.orderNo)||'';
@@ -892,7 +897,7 @@ function pgDeviceAction(d,i){
 }
 function pgMore(){
   dialog('胖乖生活 · 更多',el('div',{},[
-    el('button',{class:'opt',text:'支付方式：'+(load('pg_pay','15')==='15'?'支付宝免密（默认）':'自定义通道 '+load('pg_pay','')),onclick:function(){setTimeout(pgPayDialog,50)}}),
+    el('button',{class:'opt',text:'支付方式：'+(load('pg_pay','15')==='15'?'支付宝免密（默认）':'自定义通道 '+load('pg_pay',''))+(load('pg_use_points',true)?' · 积分抵扣开':' · 积分抵扣关'),onclick:function(){setTimeout(pgPayDialog,50)}}),
     el('button',{class:'opt',text:'设备诊断',onclick:function(){setTimeout(pgDiag,50)}}),
     el('button',{class:'opt',text:'退出胖乖登录',onclick:function(){setTimeout(function(){
       dialog('退出胖乖登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
@@ -900,13 +905,18 @@ function pgMore(){
   ]),[{t:'关闭'}]);
 }
 function pgPayDialog(){
-  var cur=load('pg_pay','15');
+  var cur=load('pg_pay','15'),pts=load('pg_use_points',true);
+  function reopen(){setTimeout(pgPayDialog,60)}
   dialog('胖乖默认支付方式',el('div',{},[
-    el('button',{class:'opt',text:(cur==='15'?'✓ ':'')+'支付宝免密（推荐，默认）',onclick:function(){save('pg_pay','15');toast('已设为支付宝免密');$('#modal').classList.remove('show')}}),
-    el('button',{class:'opt',text:'自定义通道 method',onclick:function(){setTimeout(function(){
+    el('button',{class:'opt',text:(cur==='15'?'✓ ':'　')+'支付宝免密（默认，method 15）',onclick:function(){save('pg_pay','15');toast('已设为支付宝免密');$('#modal').classList.remove('show')}}),
+    el('button',{class:'opt',text:'自定义通道（云闪付等，填 method 值）',onclick:function(){setTimeout(function(){
       var box=el('div');var inp=el('input',{type:'number',value:cur});box.appendChild(inp);
-      dialog('支付通道 method',box,[{t:'取消'},{t:'保存',primary:true,fn:function(){if(inp.value.trim())save('pg_pay',inp.value.trim())}}]);},50)}})
-  ]),[{t:'取消'}]);
+      box.appendChild(el('div',{class:'muted',text:'15=支付宝免密；云闪付等其它通道请填官方 method 数值，不确定就保持 15。',style:'margin-top:8px'}));
+      dialog('支付通道 method',box,[{t:'取消'},{t:'保存',primary:true,fn:function(){if(inp.value.trim())save('pg_pay',inp.value.trim())}}]);},50)}}),
+    el('button',{class:'opt',text:(pts?'✓ ':'　')+'积分抵扣（有积分时优先抵扣）',onclick:function(){
+      save('pg_use_points',!pts);$('#modal').classList.remove('show');toast(!pts?'已开启积分抵扣':'已关闭积分抵扣');reopen();
+    }})
+  ]),[{t:'关闭'}]);
 }
 function pgDiag(){
   var box=el('div',{style:'font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:50vh;overflow:auto'});
@@ -925,6 +935,8 @@ function settingsPage(){
     c.appendChild(el('div',{class:'muted',text:sub,style:'margin-top:4px'}));
     c.onclick=fn;return c;
   };
+  box.appendChild(item('模块设置','顺序：'+(modOrder()==='pg,hui'?'胖乖生活 → 慧生活':'慧生活 → 胖乖生活')
+    +'　显示：'+((modShow('hui')&&modShow('pg'))?'两个都显示':(modShow('hui')?'仅慧生活':'仅胖乖生活')),showModSettings));
   box.appendChild(item('外观主题',themeName(),function(){
     var cur=load('theme','light');
     dialog('外观主题',el('div',{},[
@@ -1023,19 +1035,51 @@ function showAbout(){
 }
 
 /* ================= 路由与启动 ================= */
+function renderNav(){
+  var nav=$('#nav');nav.innerHTML='';
+  var order=modOrder().split(',').filter(function(k){return modShow(k)});
+  if(!order.length)order=['hui'];
+  order.forEach(function(k){
+    nav.appendChild(el('button',{class:'navbtn'+(module===k?' on':''),text:MOD_NAMES[k]||k,'data-m':k}));
+  });
+  nav.appendChild(el('button',{class:'navbtn'+(module==='settings'?' on':''),text:'设置','data-m':'settings'}));
+  Array.prototype.forEach.call(nav.children,function(b){
+    b.onclick=function(){
+      module=b.getAttribute('data-m');
+      try{sessionStorage.setItem('campus_mod',module)}catch(e){}
+      render();
+    };
+  });
+}
 function render(){
-  document.querySelectorAll('.navbtn').forEach(function(b){b.classList.toggle('on',Number(b.dataset.m)===module)});
-  if(module===0){store.hui=store.hui||{token:load('hui_token',''),phone:load('hui_phone',''),devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:load('hui_wallet','')};
+  // 当前模块被隐藏时自动落到可见模块
+  if(module!=='settings'&&!modShow(module)){
+    module=modShow('hui')?'hui':modShow('pg')?'pg':'settings';
+  }
+  renderNav();
+  if(module==='hui'){store.hui=store.hui||{token:load('hui_token',''),phone:load('hui_phone',''),devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:load('hui_wallet','')};
     if(!store.hui.token)huiLogin();else huiHome();}
-  else if(module===1){store.pg=store.pg||{token:load('pg_token',''),phone:load('pg_phone',''),devices:load('pg_devices',[]),balance:load('pg_balance','')};
+  else if(module==='pg'){store.pg=store.pg||{token:load('pg_token',''),phone:load('pg_phone',''),devices:load('pg_devices',[]),balance:load('pg_balance','')};
     if(!store.pg.token)pgLogin();else pgHome();}
   else settingsPage();
 }
-document.querySelectorAll('.navbtn').forEach(function(b){b.onclick=function(){
-  module=Number(b.dataset.m);
-  try{sessionStorage.setItem('campus_mod',String(module))}catch(e){}
-  render();
-}});
+function showModSettings(){
+  var o=modOrder(),h=modShow('hui'),p=modShow('pg');
+  function reopen(){render();setTimeout(showModSettings,60)}
+  dialog('模块设置',el('div',{},[
+    el('button',{class:'opt',text:'顺序：'+(o==='pg,hui'?'胖乖生活 → 慧生活':'慧生活 → 胖乖生活')+'（点击切换）',onclick:function(){
+      save('mod_order',o==='pg,hui'?'hui,pg':'pg,hui');$('#modal').classList.remove('show');reopen();
+    }}),
+    el('button',{class:'opt',text:(h?'✓ ':'　')+'显示慧生活',onclick:function(){
+      if(h&&!p){toast('至少保留一个模块');return}
+      save('mod_hui_show',!h);$('#modal').classList.remove('show');reopen();
+    }}),
+    el('button',{class:'opt',text:(p?'✓ ':'　')+'显示胖乖生活',onclick:function(){
+      if(p&&!h){toast('至少保留一个模块');return}
+      save('mod_pg_show',!p);$('#modal').classList.remove('show');reopen();
+    }})
+  ]),[{t:'关闭'}]);
+}
 $('#modal').addEventListener('click',function(e){if(e.target===this)this.classList.remove('show')});
 applyTheme();
 showUpdateResult();

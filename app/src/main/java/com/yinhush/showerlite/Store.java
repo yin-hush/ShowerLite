@@ -136,6 +136,21 @@ final class Store {
         prefs.edit().putString("notes_cache", text).apply();
     }
 
+    // ===== 模块设置：顺序与是否展示 =====
+    /** 顺序，取值 "hui,pg" 或 "pg,hui"。 */
+    String moduleOrder() {
+        String v = prefs.getString("module_order", "hui,pg");
+        return "pg,hui".equals(v) ? "pg,hui" : "hui,pg";
+    }
+    void moduleOrder(String v) { prefs.edit().putString("module_order", v).apply(); }
+
+    boolean moduleShow(String key) { return prefs.getBoolean("module_show_" + key, true); }
+    void moduleShow(String key, boolean on) { prefs.edit().putBoolean("module_show_" + key, on).apply(); }
+
+    /** 解锁时是否携带积分抵扣（promotionType 8），默认开启。 */
+    boolean pgUsePoints() { return prefs.getBoolean("pg_use_points", true); }
+    void pgUsePoints(boolean on) { prefs.edit().putBoolean("pg_use_points", on).apply(); }
+
     // ===== 胖乖生活模块独立登录态 =====
     String pgPhone() { return prefs.getString("pg_phone", ""); }
 

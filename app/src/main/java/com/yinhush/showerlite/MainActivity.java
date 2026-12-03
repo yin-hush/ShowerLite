@@ -172,6 +172,10 @@ public class MainActivity extends Activity {
         mountShell();
         if (token.isEmpty() || store.reauth()) showLogin();
         else showHome();
+        // 启动时若慧生活被隐藏，自动切到可见模块（避免停在不可见的页面）
+        if (!store.moduleShow("hui")) {
+            switchModule(store.moduleShow("pg") ? 1 : 2);
+        }
         if (pangGuaiMode) {
             pgPage = new PangGuaiPage(this, store, this::syncModuleView);
             pgPage.onCreate();
@@ -334,6 +338,8 @@ public class MainActivity extends Activity {
     private FrameLayout pageHost;      // 承载当前模块的页面
     private View bottomBar;
     private View huiBtn, pgBtn, settingsBtn;
+    private final java.util.Map<Integer, View> navButtons = new java.util.HashMap<>();
+    private FrameLayout shellView;
     private boolean pangGuaiMode;      // false=慧生活, true=胖乖生活
     private boolean settingsMode;      // true=设置页
     private View settingsView;         // 设置页视图
@@ -356,6 +362,7 @@ public class MainActivity extends Activity {
         shell.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         setContentView(shell);
+        shellView = shell;
         shell.requestApplyInsets();
     }
 
@@ -372,15 +379,46 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setBackgroundColor(CARD);
         bar.setPadding(dp(8), dp(6), dp(8), dp(6));
-        bar.setWeightSum(3f);
 
-        huiBtn = moduleButton("慧生活", 0);
-        pgBtn = moduleButton("胖乖生活", 1);
-        settingsBtn = moduleButton("设置", 2);
-        bar.addView(huiBtn, navParams(true, false));
-        bar.addView(pgBtn, navParams(true, true));
-        bar.addView(settingsBtn, navParams(false, true));
+        // 按「模块设置」里的顺序与可见性动态生成，设置永远在最后
+        java.util.List<Integer> order = new java.util.ArrayList<>();
+        boolean pgFirst = store.moduleOrder().startsWith("pg");
+        boolean showHui = store.moduleShow("hui"), showPg = store.moduleShow("pg");
+        if (pgFirst) {
+            if (showPg) order.add(1);
+            if (showHui) order.add(0);
+        } else {
+            if (showHui) order.add(0);
+            if (showPg) order.add(1);
+        }
+        if (order.isEmpty()) order.add(0);   // 兜底：至少留一个模块
+        order.add(2);
+
+        navButtons.clear();
+        for (int i = 0; i < order.size(); i++) {
+            int which = order.get(i);
+            String label = which == 0 ? "慧生活" : which == 1 ? "胖乖生活" : "设置";
+            View b = moduleButton(label, which);
+            navButtons.put(which, b);
+            bar.addView(b, navParams(i > 0, true));
+        }
+        if (navButtons.containsKey(0)) huiBtn = navButtons.get(0);
+        if (navButtons.containsKey(1)) pgBtn = navButtons.get(1);
+        if (navButtons.containsKey(2)) settingsBtn = navButtons.get(2);
         return bar;
+    }
+
+    /** 模块顺序/可见性改动后重建底部导航。 */
+    private void rebuildNav() {
+        if (shellView == null || bottomBar == null) return;
+        int idx = shellView.indexOfChild(bottomBar);
+        LinearLayout bar = (LinearLayout) buildBottomBar();
+        shellView.removeView(bottomBar);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        if (idx >= 0 && idx <= shellView.getChildCount()) shellView.addView(bar, idx, lp);
+        else shellView.addView(bar, lp);
+        bottomBar = bar;
+        updateModuleButtons();
     }
 
     private LinearLayout.LayoutParams navParams(boolean leftGap, boolean rightGap) {
@@ -408,9 +446,9 @@ public class MainActivity extends Activity {
 
     private void updateModuleButtons() {
         int active = settingsMode ? 2 : (pangGuaiMode ? 1 : 0);
-        setModuleButton(huiBtn, active == 0);
-        setModuleButton(pgBtn, active == 1);
-        setModuleButton(settingsBtn, active == 2);
+        for (java.util.Map.Entry<Integer, View> e : navButtons.entrySet()) {
+            setModuleButton(e.getValue(), e.getKey() == active);
+        }
     }
 
     private void setModuleButton(View v, boolean active) {
@@ -463,6 +501,10 @@ public class MainActivity extends Activity {
 
         page.addView(settingsItem("外观主题", "亮色 / 暗色 / 跟随系统", v -> showThemeDialog()));
         gap(page, 12);
+        page.addView(settingsItem("模块设置",
+                "顺序：" + (store.moduleOrder().startsWith("pg") ? "胖乖生活 → 慧生活" : "慧生活 → 胖乖生活")
+                        + "　显示：" + visibleSummary(), v -> showModuleSettings()));
+        gap(page, 12);
         page.addView(settingsItem("检查更新", "当前版本 " + versionName(), v -> checkUpdate()));
         gap(page, 12);
         page.addView(settingsItem("关于", "版本说明与免责声明", v -> showAbout()));
@@ -474,8 +516,54 @@ public class MainActivity extends Activity {
         return page;
     }
 
-    /** 软件日志：开关 / 查看复制 / 清除。 */
-    private void showLogMenu() {
+    private String visibleSummary() {
+        boolean h = store.moduleShow("hui"), p = store.moduleShow("pg");
+        if (h && p) return "两个都显示";
+        return h ? "仅慧生活" : p ? "仅胖乖生活" : "两个都显示";
+    }
+
+    /** 模块设置：调整顺序与是否展示。 */
+    private void showModuleSettings() {
+        final boolean pgFirst = store.moduleOrder().startsWith("pg");
+        final boolean showHui = store.moduleShow("hui"), showPg = store.moduleShow("pg");
+        String[] items = {
+                "顺序：" + (pgFirst ? "胖乖生活 → 慧生活" : "慧生活 → 胖乖生活") + "（点击切换）",
+                (showHui ? "☑ " : "☐ ") + "显示慧生活",
+                (showPg ? "☑ " : "☐ ") + "显示胖乖生活"
+        };
+        new AlertDialog.Builder(this).setTitle("模块设置")
+                .setItems(items, (a, n) -> {
+                    if (n == 0) {
+                        store.moduleOrder(pgFirst ? "hui,pg" : "pg,hui");
+                    } else if (n == 1) {
+                        if (showHui && !showPg) {
+                            Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        store.moduleShow("hui", !showHui);
+                    } else {
+                        if (showPg && !showHui) {
+                            Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        store.moduleShow("pg", !showPg);
+                    }
+                    rebuildNav();
+                    // 当前模块被隐藏时跳到仍然可见的模块
+                    boolean curHidden = (settingsMode ? false : (pangGuaiMode ? !store.moduleShow("pg") : !store.moduleShow("hui")));
+                    if (curHidden) {
+                        switchModule(store.moduleShow("hui") ? 0 : store.moduleShow("pg") ? 1 : 2);
+                    }
+                    if (settingsMode) {
+                        settingsView = buildSettingsView();
+                        syncModuleView();
+                    }
+                    showModuleSettings();
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    /** 软件日志：开关 / 查看复制 / 清除。 */    private void showLogMenu() {
         final boolean on = AppLog.enabled(this);
         new AlertDialog.Builder(this)
                 .setTitle("软件日志")

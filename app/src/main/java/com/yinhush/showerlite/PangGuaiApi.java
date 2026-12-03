@@ -26,10 +26,18 @@ final class PangGuaiApi {
     private static final String UA = "okhttp/3.14.9";
     private static final String CONTENT_TYPE = "application/x-www-form-urlencoded;charset=UTF-8";
     // 促销组合：小票(-6)、小票(-7)、积分(8) 抵扣
-    private static final String PROMOTIONS =
+    private static final String PROMO_HEAD =
             "[{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-6\"},"
-            + "{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-7\"},"
-            + "{\"assetId\":\"0\",\"oldPromotionId\":\"0\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"8\"}]";
+            + "{\"assetId\":\"0\",\"oldPromotionId\":\"\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"-7\"}";
+    /** promotionType 8 = 积分抵扣（官方订单里显示为「积分抵扣」）。 */
+    private static final String PROMO_POINTS =
+            ",{\"assetId\":\"0\",\"oldPromotionId\":\"0\",\"orgId\":\"0\",\"promotionId\":\"0\",\"promotionType\":\"8\"}]";
+    private static final String PROMOTIONS = PROMO_HEAD + PROMO_POINTS;
+
+    /** 按设置拼装促销参数：关闭积分抵扣时不下发 promotionType 8。 */
+    static String promotions(boolean usePoints) {
+        return usePoints ? PROMOTIONS : PROMO_HEAD + "]";
+    }
 
     /** 最近一次原始响应，供 App 内诊断展示。 */
     static String lastDevicesRaw = "";
@@ -319,8 +327,13 @@ final class PangGuaiApi {
     }
 
     static Unlock unlock(String token, String skuId) throws Exception {
+        return unlock(token, skuId, true);
+    }
+
+    /** @param usePoints 是否携带积分抵扣（promotionType 8）。 */
+    static Unlock unlock(String token, String skuId, boolean usePoints) throws Exception {
         Result r = request("goods/water/unlock",
-                f("skuId", skuId, "promotions", PROMOTIONS, "token", token), token, false);
+                f("skuId", skuId, "promotions", promotions(usePoints), "token", token), token, false);
         if (!r.ok()) throw new Exception(r.msg.isEmpty() ? "启动失败" : r.msg);
         JSONObject d = r.data();
         if (d == null) throw new Exception("启动响应异常");
