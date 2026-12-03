@@ -3,6 +3,10 @@ name: Deploy Web App to Pages
 on:
   push:
     branches: [main]
+    # 只有网页文件改动才需要重新部署（notes.md 也在这里——它就是线上被读取的那份）
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:

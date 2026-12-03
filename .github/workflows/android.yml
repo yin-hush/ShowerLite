@@ -3,6 +3,12 @@ name: Build ShowerLite APK
 on:
   push:
     branches: [ main ]
+    # 纯文档/网页/本地脚本改动不需要重新构建 APK
+    paths-ignore:
+      - '**.md'
+      - 'web/**'
+      - '_local/**'
+      - 'LICENSE*'
   workflow_dispatch:
 
 jobs:
