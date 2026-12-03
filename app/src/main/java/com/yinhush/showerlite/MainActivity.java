@@ -720,7 +720,7 @@ public class MainActivity extends Activity {
     // 说明文档放在仓库 main 根目录，不经过 Pages 部署；改说明只改 md 即可
     private static final String[] NOTES_URLS = {
             "https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md",
-            "https://cdn.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md"
+            "https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md"
     };
     private static final String NOTES_FALLBACK =
             "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n"

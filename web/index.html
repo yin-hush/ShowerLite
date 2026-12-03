@@ -97,7 +97,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.2';
+var VERSION='1.5.3';
 var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
 function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
 function modShow(k){return load('mod_'+k+'_show',true)}
@@ -969,7 +969,7 @@ var NOTES_FALLBACK='· 胖乖生活充值请在支付宝「胖乖生活」小程
    jsDelivr 作为备用源（国内有时 raw 域名不可达）。 */
 var NOTES_URLS=[
   'https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md',
-  'https://cdn.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md'
+  'https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md'
 ];
 function fetchText(url,ms){
   return new Promise(function(resolve){

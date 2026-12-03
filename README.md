@@ -174,7 +174,7 @@ order/afterPay/creating  创建后付订单
 
 ```
 https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md   （主源）
-https://cdn.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md          （备用源）
+https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md   （备用源）
 ```
 
 读取超时 3.5~4 秒，两个源都失败时显示上次保存的内容（不会空白）。改说明**只改这个 md 并推送即可，不触发任何构建、也不需要 Pages 部署**。raw 有约 5 分钟边缘缓存，网页端已加时间戳参数绕过。
@@ -225,5 +225,6 @@ python _local/release.py vX.Y.Z         # 发布到 Releases
 | v1.5.0 | 修复胖乖选完出水口后界面无响应（busy 未复位导致后续操作被静默丢弃）；胖乖出水口支持「立即接水 / 延迟接水」（分:秒可改，默认 30 秒）；设置页加「软件日志」（可开关，最近 100 条，可复制）；慧生活设备卡改为胖乖同款状态角标（● 空闲/使用中）；网页版同步修复点击无响应、状态角标样式 |
 | v1.5.1 | 设置加「模块设置」：可调整慧生活/胖乖生活顺序与是否显示（网页版同步）；使用说明改为在线读取仓库 notes.md，改说明无需发版；胖乖支付可关闭积分抵扣，并说明云闪付等自定义通道；修复网页版刷新报 `reading 'phone'` |
 | v1.5.2 | 模块设置改为「按住 ⠿ 拖动排序」，勾选框只保留模块名（去掉“显示”与“点击切换”）；使用说明改为直接读仓库根目录 `notes.md`（`raw.githubusercontent.com` 主源 + jsDelivr 备用），改说明不再触发构建或 Pages 部署 |
+| v1.5.3 | 使用说明备用源改为 `gcore.jsdelivr.net`（`cdn.jsdelivr.net` 在部分网络被劫持为 301 跳回 raw，等于失效） |
 
 > 每次发布新版本时，请同步更新本 README 的版本记录与功能说明。
