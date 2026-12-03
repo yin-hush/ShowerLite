@@ -183,6 +183,7 @@ public class MainActivity extends Activity {
             pgPage.onCreate();
         }
         syncModuleView();
+        prefetchNotes();   // 静默预取使用说明，改完说明下次打开即是最新
         if (!pendingCrash.isEmpty()) showCrashReport();
     }
 
@@ -751,46 +752,98 @@ public class MainActivity extends Activity {
     }
 
     // 说明文档放在仓库 main 根目录，不经过 Pages 部署；改说明只改 md 即可
+    // 三个源：raw 主源，gcore/jsDelivr 与 gh-proxy 兜底（国内网络常有某一路不通）
     private static final String[] NOTES_URLS = {
             "https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md",
-            "https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md"
+            "https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md"
     };
     private static final String NOTES_FALLBACK =
-            "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n"
+            "（离线内置摘要，联网后点「刷新」获取完整说明）\n\n"
+            + "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n"
             + "· 复制的登录信息（Token）切勿发给他人；本工具只在手机本地保存信息，泄露后果自负。\n"
-            + "· 慧生活支持短信登录与凭证（Token）登录；网页版需用 App 复制的 Token。\n"
+            + "· 想让凭证真正失效：在官方 App 重新登录或修改密码。\n"
             + "· 胖乖出水口支持立即/延迟接水，延迟时长可点击分:秒修改。";
 
-    /** 使用说明：先显示缓存/内置文本，再后台拉取仓库最新版（超时或失败则保持旧内容）。 */
+    /** 使用说明：先显示本地已保存的说明，同时后台拉取；失败会明确提示而不是静默显示旧版。 */
     private void showUsageNotes() {
+        LinearLayout box = column();
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+
         final TextView body = new TextView(this);
         body.setTextSize(13);
         body.setTextColor(INK);
         body.setLineSpacing(dp(4), 1f);
-        body.setPadding(dp(16), dp(10), dp(16), dp(10));
-        String cached = store.notesCache();
-        body.setText(cached.isEmpty() ? NOTES_FALLBACK : cached);
+        body.setPadding(dp(2), dp(4), dp(2), dp(4));
         ScrollView sc = new ScrollView(this);
         sc.addView(body);
-        new AlertDialog.Builder(this)
-                .setTitle("使用说明")
-                .setView(sc)
-                .setPositiveButton("关闭", null)
-                .setNeutralButton("复制全部", (a, w) -> {
-                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    cm.setPrimaryClip(ClipData.newPlainText("notes", body.getText().toString()));
-                    Toast.makeText(this, "说明已复制", Toast.LENGTH_SHORT).show();
-                })
-                .show();
+        sc.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(380)));
+        box.addView(sc);
+
+        final TextView status = text("", 11, GRAY);
+        status.setPadding(dp(2), dp(10), dp(2), 0);
+        box.addView(status);
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("使用说明").setView(box)
+                .setNegativeButton("关闭", null)
+                .setNeutralButton("复制全部", null)
+                .setPositiveButton("刷新", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("notes", body.getText().toString()));
+            Toast.makeText(this, "说明已复制", Toast.LENGTH_SHORT).show();
+        });
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> loadNotesInto(body, status));
+        loadNotesInto(body, status);
+    }
+
+    /** 先把已保存内容铺上，再异步拉最新；结果写进 status 让人看得见成功/失败。 */
+    private void loadNotesInto(final TextView body, final TextView status) {
+        String cached = store.notesCache();
+        body.setText(cached.isEmpty() ? NOTES_FALLBACK : cached);
+        status.setText("正在获取最新说明…");
         worker.execute(() -> {
             final String fresh = fetchNotes();
+            handler.post(() -> {
+                if (isFinishing()) return;
+                if (fresh != null) {
+                    store.notesCache(fresh);
+                    store.notesTs(System.currentTimeMillis());
+                    body.setText(fresh);
+                    status.setText("已获取最新说明");
+                } else {
+                    long ts = store.notesTs();
+                    status.setText("更新失败（网络不通），以下为"
+                            + (ts > 0 ? "上次保存的说明（" + agoText(ts) + "）" : "内置摘要"));
+                }
+            });
+        });
+    }
+
+    /** 启动时静默预取一次，避免"改了说明但要先打开弹窗才有新缓存"。 */
+    private void prefetchNotes() {
+        if (notesPrefetched) return;
+        notesPrefetched = true;
+        worker.execute(() -> {
+            String fresh = fetchNotes();
             if (fresh != null) {
                 store.notesCache(fresh);
-                handler.post(() -> {
-                    if (!isFinishing() && body.isAttachedToWindow()) body.setText(fresh);
-                });
+                store.notesTs(System.currentTimeMillis());
             }
         });
+    }
+    private boolean notesPrefetched = false;
+
+    private static String agoText(long ts) {
+        long m = (System.currentTimeMillis() - ts) / 60000;
+        if (m < 1) return "刚刚";
+        if (m < 60) return m + " 分钟前";
+        long h = m / 60;
+        if (h < 24) return h + " 小时前";
+        return (h / 24) + " 天前";
     }
 
     /** 拉取说明文档：按顺序尝试多个源；全部失败返回 null（保证不覆盖旧的说明）。 */
@@ -805,7 +858,9 @@ public class MainActivity extends Activity {
     private String fetchText(String url) {
         java.net.HttpURLConnection c = null;
         try {
-            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            // 加时间戳绕过 raw.githubusercontent 约 5 分钟的边缘缓存
+            String u = url.indexOf('?') < 0 ? url + "?t=" + System.currentTimeMillis() : url;
+            c = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
             c.setConnectTimeout(3500);
             c.setReadTimeout(3500);
             c.setRequestProperty("User-Agent", "ShowerLite-Android");

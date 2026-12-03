@@ -135,6 +135,9 @@ final class Store {
         if (text.length() > 20000) text = text.substring(0, 20000);
         prefs.edit().putString("notes_cache", text).apply();
     }
+    /** 说明最近一次成功获取的时间，0 表示从未成功（只有内置摘要）。 */
+    long notesTs() { return prefs.getLong("notes_ts", 0L); }
+    void notesTs(long ts) { prefs.edit().putLong("notes_ts", ts).apply(); }
 
     // ===== 模块设置：顺序与是否展示 =====
     /** 顺序，取值 "hui,pg" 或 "pg,hui"。 */
