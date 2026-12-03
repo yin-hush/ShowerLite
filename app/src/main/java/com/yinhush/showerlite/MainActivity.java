@@ -755,8 +755,8 @@ public class MainActivity extends Activity {
     // 三个源：raw 主源，gcore/jsDelivr 与 gh-proxy 兜底（国内网络常有某一路不通）
     private static final String[] NOTES_URLS = {
             "https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md",
-            "https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md"
+            "https://gh-proxy.com/https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md",
+            "https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md"
     };
     // 内置兜底说明由构建时从仓库根目录 notes.md 生成（见 app/build.gradle 的 genBuildNotes），
     // 这样 APK 里内置的文本就是发版时的最新说明
@@ -803,18 +803,21 @@ public class MainActivity extends Activity {
         body.setText(cached.isEmpty() ? NOTES_FALLBACK : cached);
         status.setText("正在获取最新说明…");
         worker.execute(() -> {
-            final String fresh = fetchNotes();
+            final String[] best = fetchNotesBest();
             handler.post(() -> {
                 if (isFinishing()) return;
-                if (fresh != null) {
-                    store.notesCache(fresh);
+                String cachedDate = store.notesDate();
+                if (best != null && (cachedDate.isEmpty() || best[1].compareTo(cachedDate) >= 0)) {
+                    store.notesCache(best[0]);
+                    store.notesDate(best[1]);
                     store.notesTs(System.currentTimeMillis());
-                    body.setText(fresh);
-                    status.setText("已获取最新说明");
+                    body.setText(best[0]);
+                    status.setText("已获取最新说明" + (best[1].isEmpty() ? "" : "（更新于 " + best[1] + "）"));
+                } else if (!cached.isEmpty()) {
+                    status.setText("网络未获取到更新，以下为已保存的说明"
+                            + (cachedDate.isEmpty() ? "" : "（更新于 " + cachedDate + "）"));
                 } else {
-                    long ts = store.notesTs();
-                    status.setText("更新失败（网络不通），以下为"
-                            + (ts > 0 ? "上次保存的说明（" + agoText(ts) + "）" : "内置摘要"));
+                    status.setText("更新失败（网络不通），以下为内置说明");
                 }
             });
         });
@@ -825,31 +828,42 @@ public class MainActivity extends Activity {
         if (notesPrefetched) return;
         notesPrefetched = true;
         worker.execute(() -> {
-            String fresh = fetchNotes();
-            if (fresh != null) {
-                store.notesCache(fresh);
+            String[] best = fetchNotesBest();
+            if (best == null) return;
+            String cachedDate = store.notesDate();
+            if (cachedDate.isEmpty() || best[1].compareTo(cachedDate) >= 0) {
+                store.notesCache(best[0]);
+                store.notesDate(best[1]);
                 store.notesTs(System.currentTimeMillis());
             }
         });
     }
     private boolean notesPrefetched = false;
 
-    private static String agoText(long ts) {
-        long m = (System.currentTimeMillis() - ts) / 60000;
-        if (m < 1) return "刚刚";
-        if (m < 60) return m + " 分钟前";
-        long h = m / 60;
-        if (h < 24) return h + " 小时前";
-        return (h / 24) + " 天前";
-    }
-
-    /** 拉取说明文档：按顺序尝试多个源；全部失败返回 null（保证不覆盖旧的说明）。 */
-    private String fetchNotes() {
+    /**
+     * 依次尝试多个源，按正文里的「更新于 YYYY-MM-DD」取最新那份。
+     * 镜像（jsDelivr 等）可能返回较旧的缓存，只看"请求成功"会误报"已是最新"。
+     * @return {正文, 日期}，全失败返回 null
+     */
+    private String[] fetchNotesBest() {
+        String[] best = null;
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+                .format(new java.util.Date());
         for (String url : NOTES_URLS) {
             String txt = fetchText(url);
-            if (txt != null && txt.length() >= 10) return txt;
+            if (txt == null || txt.length() < 10) continue;
+            String d = notesDate(txt);
+            if (best == null || d.compareTo(best[1]) > 0) best = new String[]{txt, d};
+            if (d.equals(today)) break;   // 已是今天的版本，不必再试其它源
         }
-        return null;
+        return best;
+    }
+
+    private static String notesDate(String txt) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("更新于\\s*(\\d{4}-\\d{2}-\\d{2})")
+                .matcher(txt == null ? "" : txt);
+        return m.find() ? m.group(1) : "";
     }
 
     private String fetchText(String url) {

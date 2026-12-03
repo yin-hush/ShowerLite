@@ -138,6 +138,9 @@ final class Store {
     /** 说明最近一次成功获取的时间，0 表示从未成功（只有内置摘要）。 */
     long notesTs() { return prefs.getLong("notes_ts", 0L); }
     void notesTs(long ts) { prefs.edit().putLong("notes_ts", ts).apply(); }
+    /** 说明正文里的「更新于 YYYY-MM-DD」，用于判断镜像给的是不是旧版本。 */
+    String notesDate() { return prefs.getString("notes_date", ""); }
+    void notesDate(String d) { prefs.edit().putString("notes_date", d == null ? "" : d).apply(); }
 
     // ===== 模块设置：顺序与是否展示 =====
     /** 顺序，取值 "hui,pg" 或 "pg,hui"。 */
