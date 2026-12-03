@@ -543,35 +543,56 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 模块设置：拖动 ⠿ 调整顺序，勾选框控制是否显示（至少保留一个）。 */
+    /** 模块设置：拖动 ⠿ 调整顺序、勾选是否显示，点「确定」才写入并刷新。 */
     private void showModuleSettings() {
         LinearLayout box = column();
         box.setPadding(dp(20), dp(10), dp(20), dp(2));
-        box.addView(text("按住 ⠿ 拖动调整顺序", 12, GRAY));
+        box.addView(text("按住 ⠿ 拖动调整顺序，改完点「确定」", 12, GRAY));
         gap(box, 8);
 
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         box.addView(list);
 
-        // 按已保存的顺序建行：先放行，再按顺序 addView
-        String order = store.moduleOrder();
-        if (order.startsWith(MOD_PG)) {
-            list.addView(moduleRow(MOD_PG, list));
-            list.addView(moduleRow(MOD_HUI, list));
+        final java.util.LinkedHashMap<String, CheckBox> checks = new java.util.LinkedHashMap<>();
+        if (store.moduleOrder().startsWith(MOD_PG)) {
+            list.addView(moduleRow(MOD_PG, list, checks));
+            list.addView(moduleRow(MOD_HUI, list, checks));
         } else {
-            list.addView(moduleRow(MOD_HUI, list));
-            list.addView(moduleRow(MOD_PG, list));
+            list.addView(moduleRow(MOD_HUI, list, checks));
+            list.addView(moduleRow(MOD_PG, list, checks));
         }
 
-        // 不要再套 ScrollView：竖向滚动容器会在 ACTION_MOVE 时抢走手势，
-        // 导致拖动"大部分时候没反应"（两行内容也不需要滚动）
-        new AlertDialog.Builder(this).setTitle("模块设置").setView(box)
-                .setNegativeButton("关闭", null).show();
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("模块设置").setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定", null)
+                .create();
+        dlg.show();
+        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            boolean any = false;
+            for (CheckBox cb : checks.values()) any |= cb.isChecked();
+            if (!any) {
+                Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < list.getChildCount(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append(list.getChildAt(i).getTag());
+            }
+            store.moduleOrder(sb.toString());
+            for (java.util.Map.Entry<String, CheckBox> en : checks.entrySet()) {
+                store.moduleShow(en.getKey(), en.getValue().isChecked());
+            }
+            applyModuleChange();
+            dlg.dismiss();
+        });
     }
 
-    /** 一行：⠿ 拖动手柄 + 模块名勾选框（勾选框旁不再写“显示”二字）。 */
-    private View moduleRow(final String key, final LinearLayout list) {
+    /** 一行：⠿ 拖动手柄 + 模块名勾选框。改动只在弹窗内生效，点「确定」才落盘。 */
+    private View moduleRow(final String key, final LinearLayout list,
+                           final java.util.Map<String, CheckBox> checks) {
         final LinearLayout r = row();
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(dp(8), 0, dp(8), 0);
@@ -592,68 +613,76 @@ public class MainActivity extends Activity {
         cb.setTextSize(15);
         cb.setTextColor(INK);
         cb.setChecked(store.moduleShow(key));
+        checks.put(key, cb);
         cb.setOnCheckedChangeListener((b, on) -> {
-            String other = MOD_HUI.equals(key) ? MOD_PG : MOD_HUI;
-            if (!on && !store.moduleShow(other)) {
-                Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
-                b.setChecked(true);
-                return;
+            // 只在弹窗内做校验，不写存储（点确定才保存）
+            if (on) return;
+            for (java.util.Map.Entry<String, CheckBox> en : checks.entrySet()) {
+                if (!en.getKey().equals(key) && en.getValue().isChecked()) return;
             }
-            store.moduleShow(key, on);
-            applyModuleChange();
+            Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
+            b.setChecked(true);
         });
         r.addView(cb, new LinearLayout.LayoutParams(0, -2, 1));
 
         handle.setOnTouchListener(new View.OnTouchListener() {
-            float startY;
+            float grabOffset;   // 按下点相对本行顶部的偏移，保证拖动时行跟手
+            boolean dragging;
 
             @Override
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        startY = e.getRawY();
+                        dragging = true;
+                        grabOffset = e.getRawY() - screenTop(r);
                         // 让所有祖先（Dialog 面板等）不要截获后续 MOVE，否则拖动会断
                         if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                         r.setElevation(dp(10));
                         r.setAlpha(0.96f);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
-                        float dy = e.getRawY() - startY;
-                        r.setTranslationY(dy);
-                        int idx = list.indexOfChild(r), n = list.getChildCount();
-                        float half = r.getHeight() * 0.5f;
-                        // 越过半行高就与相邻行交换位置（视觉上跟随手指）
-                        if (dy > half && idx < n - 1) {
-                            list.removeView(r);
-                            list.addView(r, idx + 1);
-                            startY += r.getHeight();
-                            r.setTranslationY(e.getRawY() - startY);
-                        } else if (dy < -half && idx > 0) {
-                            list.removeView(r);
-                            list.addView(r, idx - 1);
-                            startY -= r.getHeight();
-                            r.setTranslationY(e.getRawY() - startY);
+                        if (!dragging) return false;
+                        // 按"本行应该落在哪个高度"来算，而不是累计位移差——
+                        // 行距含 margin，用高度累加会越拖越偏（表现为越拖越灵敏）
+                        float desiredTop = e.getRawY() - grabOffset - screenTop(list);
+                        int target = list.getChildCount() - 1;
+                        for (int i = 0; i < list.getChildCount(); i++) {
+                            View c = list.getChildAt(i);
+                            if (c == r) continue;
+                            if (desiredTop + r.getHeight() / 2f < c.getTop() + c.getHeight() / 2f) {
+                                target = i;
+                                break;
+                            }
                         }
+                        if (list.indexOfChild(r) != target) {
+                            list.removeView(r);
+                            list.addView(r, target);
+                        }
+                        r.setTranslationY(desiredTop - r.getTop());
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
-                        r.animate().translationY(0).setDuration(120).start();
+                        if (!dragging) return false;
+                        dragging = false;
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
                         r.setElevation(0);
                         r.setAlpha(1f);
-                        StringBuilder sb = new StringBuilder();
-                        for (int i = 0; i < list.getChildCount(); i++) {
-                            if (i > 0) sb.append(',');
-                            sb.append(list.getChildAt(i).getTag());
-                        }
-                        store.moduleOrder(sb.toString());
-                        applyModuleChange();
+                        r.animate().translationY(0).setDuration(120).start();
+                        // 顺序只在弹窗内变化，点「确定」时才保存
                         return true;
                 }
                 return false;
             }
         });
         return r;
+    }
+
+    /** View 在屏幕上的顶部坐标（用于拖动换算）。 */
+    private float screenTop(View v) {
+        int[] loc = new int[2];
+        v.getLocationOnScreen(loc);
+        return loc[1];
     }
 
 

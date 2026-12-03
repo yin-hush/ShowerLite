@@ -753,22 +753,22 @@ final class PangGuaiPage {
         final String current = store.pgPayMethod();
         final boolean points = store.pgUsePoints();
         String[] labels = {
-                (("15".equals(current) ? "✓ " : "  ") + "支付宝免密（小票）（默认，method 15）"),
-                (("15".equals(current) ? "  " : "✓ ") + "自定义通道（云闪付等，填 method 值）"),
-                (points ? "✓ " : "  ") + "积分抵扣（有积分时优先抵扣）"
+                (("15".equals(current) ? "✓ " : "  ") + "支付宝免密 · 小票"),
+                (("15".equals(current) ? "  " : "✓ ") + "自定义通道"),
+                (points ? "✓ " : "  ") + "积分抵扣"
         };
         new AlertDialog.Builder(activity).setTitle("胖乖默认支付方式")
                 .setItems(labels, (a, which) -> {
                     if (which == 0) {
                         store.pgPayMethod("15");
-                        Toast.makeText(activity, "已设为支付宝免密（小票）", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(activity, "已设为支付宝免密", Toast.LENGTH_SHORT).show();
                     } else if (which == 1) {
                         EditText input = new EditText(activity);
                         input.setInputType(InputType.TYPE_CLASS_NUMBER);
                         input.setText("15".equals(current) ? "15" : current);
                         new AlertDialog.Builder(activity).setTitle("支付通道 method")
-                                .setMessage("填入服务端识别的 method 数值：15=支付宝免密（小票）；"
-                                        + "云闪付等其它通道请填官方对应的数值（不确定就保持 15）。")
+                                .setMessage("method 数值：2 钱包余额 / 13 支付宝 / 15 支付宝免密小票 / 32 微信 / 53 云闪付。"
+                                        + "除支付宝小票外都未验证，可能无法使用。")
                                 .setView(input)
                                 .setNegativeButton("取消", null)
                                 .setPositiveButton("保存", (b, w) -> {

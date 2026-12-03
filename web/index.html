@@ -97,7 +97,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.4';
+var VERSION='1.5.5';
 var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
 function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
 function modShow(k){return load('mod_'+k+'_show',true)}
@@ -901,7 +901,7 @@ function pgDeviceAction(d,i){
 }
 function pgMore(){
   dialog('胖乖生活 · 更多',el('div',{},[
-    el('button',{class:'opt',text:'支付方式：'+(load('pg_pay','15')==='15'?'支付宝免密（小票）（默认）':'自定义通道 '+load('pg_pay',''))+(load('pg_use_points',true)?' · 积分抵扣开':' · 积分抵扣关'),onclick:function(){setTimeout(pgPayDialog,50)}}),
+    el('button',{class:'opt',text:'支付方式：'+(load('pg_pay','15')==='15'?'支付宝免密 · 小票':'自定义通道 '+load('pg_pay',''))+(load('pg_use_points',true)?' · 积分抵扣开':' · 积分抵扣关'),onclick:function(){setTimeout(pgPayDialog,50)}}),
     el('button',{class:'opt',text:'设备诊断',onclick:function(){setTimeout(pgDiag,50)}}),
     el('button',{class:'opt',text:'退出胖乖登录',onclick:function(){setTimeout(function(){
       dialog('退出胖乖登录？','已添加的设备会保留在本机。',[{t:'取消'},{t:'退出',fn:function(){
@@ -912,12 +912,12 @@ function pgPayDialog(){
   var cur=load('pg_pay','15'),pts=load('pg_use_points',true);
   function reopen(){setTimeout(pgPayDialog,60)}
   dialog('胖乖默认支付方式',el('div',{},[
-    el('button',{class:'opt',text:(cur==='15'?'✓ ':'　')+'支付宝免密（小票）（默认，method 15）',onclick:function(){save('pg_pay','15');toast('已设为支付宝免密（小票）');$('#modal').classList.remove('show')}}),
-    el('button',{class:'opt',text:'自定义通道（云闪付等，填 method 值）',onclick:function(){setTimeout(function(){
+    el('button',{class:'opt',text:(cur==='15'?'✓ ':'　')+'支付宝免密 · 小票',onclick:function(){save('pg_pay','15');toast('已设为支付宝免密');$('#modal').classList.remove('show')}}),
+    el('button',{class:'opt',text:'自定义通道',onclick:function(){setTimeout(function(){
       var box=el('div');var inp=el('input',{type:'number',value:cur});box.appendChild(inp);
-      box.appendChild(el('div',{class:'muted',text:'15=支付宝免密（小票）；云闪付等其它通道请填官方 method 数值，不确定就保持 15。',style:'margin-top:8px'}));
+      box.appendChild(el('div',{class:'muted',text:'method 数值：2 钱包余额 / 13 支付宝 / 15 支付宝免密小票 / 32 微信 / 53 云闪付；其它通道未验证，可能无法使用。',style:'margin-top:8px'}));
       dialog('支付通道 method',box,[{t:'取消'},{t:'保存',primary:true,fn:function(){if(inp.value.trim())save('pg_pay',inp.value.trim())}}]);},50)}}),
-    el('button',{class:'opt',text:(pts?'✓ ':'　')+'积分抵扣（有积分时优先抵扣）',onclick:function(){
+    el('button',{class:'opt',text:(pts?'✓ ':'　')+'积分抵扣',onclick:function(){
       save('pg_use_points',!pts);$('#modal').classList.remove('show');toast(!pts?'已开启积分抵扣':'已关闭积分抵扣');reopen();
     }})
   ]),[{t:'关闭'}]);
@@ -1078,14 +1078,9 @@ function render(){
 }
 function showModSettings(){
   var box=el('div');
-  box.appendChild(el('div',{class:'muted',text:'按住 ⠿ 拖动调整顺序',style:'margin-bottom:8px'}));
+  box.appendChild(el('div',{class:'muted',text:'按住 ⠿ 拖动调整顺序，改完点「确定」',style:'margin-bottom:8px'}));
   var list=el('div');
   box.appendChild(list);
-  function applyOrder(){
-    var o=Array.prototype.map.call(list.children,function(r){return r.getAttribute('data-k')}).join(',');
-    save('mod_order',o==='pg,hui'?'pg,hui':'hui,pg');
-    renderNav();render();
-  }
   ['hui','pg'].forEach(function(k){
     var r=el('div',{class:'mrow'});
     r.setAttribute('data-k',k);
@@ -1093,21 +1088,36 @@ function showModSettings(){
     var cb=el('input',{type:'checkbox'});
     cb.checked=modShow(k);
     cb.onchange=function(){
+      // 仅弹窗内校验，不落盘（点确定才保存）
+      if(cb.checked)return;
       var other=k==='hui'?'pg':'hui';
-      if(!cb.checked&&!modShow(other)){toast('至少保留一个模块');cb.checked=true;return}
-      save('mod_'+k+'_show',cb.checked);
-      renderNav();render();
+      var o=document.querySelector('.mrow[data-k="'+other+'"] input');
+      if(o&&!o.checked){toast('至少保留一个模块');cb.checked=true}
     };
     r.appendChild(h);
     r.appendChild(el('label',{class:'mlab'},[cb,el('span',{text:MOD_NAMES[k]||k})]));
-    attachDrag(h,r,list,applyOrder);
+    attachDrag(h,r,list);
     list.appendChild(r);
   });
   if(modOrder()==='pg,hui')list.insertBefore(list.children[1],list.children[0]);
-  dialog('模块设置',box,[{t:'关闭'}]);
+  dialog('模块设置',box,[{t:'取消'},{t:'确定',primary:true,fn:function(){
+    var o=[],any=false;
+    Array.prototype.forEach.call(list.children,function(rr){
+      o.push(rr.getAttribute('data-k'));
+      var c=rr.querySelector('input');
+      if(c&&c.checked)any=true;
+    });
+    if(!any){toast('至少保留一个模块');setTimeout(showModSettings,50);return}
+    save('mod_order',o.join(',')==='pg,hui'?'pg,hui':'hui,pg');
+    Array.prototype.forEach.call(list.children,function(rr){
+      var c=rr.querySelector('input');
+      save('mod_'+rr.getAttribute('data-k')+'_show',!!(c&&c.checked));
+    });
+    renderNav();render();
+  }}]);
 }
-/* 拖动排序：按住 ⠿ 上下拖，越过半行高就与相邻行换位 */
-function attachDrag(handle,row,list,done){
+/* 拖动排序：按住 ⠿ 上下拖，越过相邻行中线就换位（顺序仅在弹窗内变，确定后保存） */
+function attachDrag(handle,row,list){
   var startY=0,active=false;
   handle.addEventListener('pointerdown',function(e){
     e.preventDefault();
@@ -1130,7 +1140,6 @@ function attachDrag(handle,row,list,done){
   function end(){
     if(!active)return;
     active=false;row.classList.remove('dragging');row.style.transform='';
-    done();
   }
   handle.addEventListener('pointerup',end);
   handle.addEventListener('pointercancel',end);
