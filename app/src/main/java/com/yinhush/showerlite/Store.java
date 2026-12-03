@@ -127,6 +127,15 @@ final class Store {
     }
     void pgDelaySec(int sec) { prefs.edit().putInt("pg_delay_sec", Math.max(5, Math.min(300, sec))).apply(); }
 
+    /** 使用说明本地缓存（在线拉取成功后覆盖，失败时显示它）。 */
+    String notesCache() { return prefs.getString("notes_cache", ""); }
+    void notesCache(String text) {
+        if (text == null || text.isEmpty()) return;
+        // 限制体积，避免异常内容把偏好撑大
+        if (text.length() > 20000) text = text.substring(0, 20000);
+        prefs.edit().putString("notes_cache", text).apply();
+    }
+
     // ===== 胖乖生活模块独立登录态 =====
     String pgPhone() { return prefs.getString("pg_phone", ""); }
 

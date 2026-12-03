@@ -508,8 +508,9 @@ function updateAccountTexts(){
   var hide=load('privacy',false);
   var spans=document.querySelectorAll('#main .account span');
   if(spans.length>=3){
-    spans[0].textContent=hide?'手机号 ****':maskPhone(store.hui.phone||store.pg.phone||'');
-    spans[2].textContent=hide?'钱包：****':((store.hui&&store.hui.wallet)?('钱包：'+store.hui.wallet):'');
+    var hui=store.hui||{},pg=store.pg||{};   // 另一模块未登录时 store.pg/store.hui 为 undefined，必须兜底
+    spans[0].textContent=hide?'手机号 ****':maskPhone(hui.phone||pg.phone||'');
+    spans[2].textContent=hide?'钱包：****':((hui.wallet)?('钱包：'+hui.wallet):'');
   }
 }
 async function huiControl(d,start){
@@ -934,15 +935,42 @@ function settingsPage(){
   }));
   box.appendChild(item('检查更新','网页版自动刷新到最新；安卓版到 GitHub 获取',checkUpdate));
   box.appendChild(item('关于','版本说明与免责声明',showAbout));
-  var note=el('div',{class:'card'});
+  var note=el('div',{class:'card',style:'cursor:pointer'});
   note.appendChild(el('div',{text:'使用说明',style:'font-weight:700'}));
-  ['· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。',
-   '· 复制的登录信息（Token）切勿发给他人；本工具只在本地浏览器保存信息，泄露后果自负。'
-  ].forEach(function(t){
-    note.appendChild(el('div',{class:'muted',text:t,style:'margin-top:8px;line-height:1.6'}));
-  });
+  note.appendChild(el('div',{class:'muted',text:'充值渠道、凭证安全、延迟接水等；点击查看（内容在线更新）',style:'margin-top:4px'}));
+  note.onclick=showUsage;
   box.appendChild(note);
   $('#main').innerHTML='';$('#main').appendChild(box);
+}
+
+/* ===== 使用说明：在线读取仓库 notes.md，失败则用上次缓存/内置文本 ===== */
+var NOTES_FALLBACK='· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n'
+  +'· 复制的登录信息（Token）切勿发给他人；本工具只在本地浏览器保存信息，泄露后果自负。\n'
+  +'· 慧生活网页登录需在安卓版「更多 → 复制 Token（CK）」后粘贴登录。\n'
+  +'· 胖乖出水口支持立即/延迟接水，延迟时长可点击分:秒修改。';
+async function loadNotes(){
+  try{
+    var ctl=typeof AbortController!=='undefined'?new AbortController():null;
+    var timer=ctl?setTimeout(function(){ctl.abort()},3500):null;
+    var r=await fetch('notes.md?t='+Date.now(),ctl?{signal:ctl.signal,cache:'no-store'}:{cache:'no-store'});
+    if(timer)clearTimeout(timer);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    var txt=await r.text();
+    if(!txt||txt.trim().length<10)throw new Error('内容为空');
+    save('notes_cache',txt);
+    return {text:txt,fresh:true};
+  }catch(e){
+    return {text:load('notes_cache',NOTES_FALLBACK),fresh:false};
+  }
+}
+function showUsage(){
+  var box=el('div',{style:'font-size:13px;line-height:1.75;white-space:pre-wrap;max-height:55vh;overflow:auto;word-break:break-word'});
+  box.textContent='正在读取最新说明…';
+  dialog('使用说明',box,[{t:'关闭'}]);
+  (async function(){
+    var r=await loadNotes();
+    box.textContent=r.text+(r.fresh?'':'\n\n（网络不可用，显示上次保存的说明）');
+  })();
 }
 function themeName(){var t=load('theme','light');return t==='dark'?'暗色':t==='auto'?'跟随系统':'亮色'}
 function setTheme(t){save('theme',t);applyTheme();render();toast('已切换为'+themeName())}

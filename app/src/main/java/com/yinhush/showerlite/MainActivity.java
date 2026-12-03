@@ -513,13 +513,17 @@ public class MainActivity extends Activity {
                 .setNegativeButton("关闭", null).show();
     }
 
-    /** 设置页底部使用说明（常驻展示，不弹窗）。 */    private View usageNote() {
+    /** 设置页底部使用说明（点击查看全文，内容可在仓库在线更新）。 */
+    private View usageNote() {
         LinearLayout card = column();
         card.setPadding(dp(16), dp(14), dp(16), dp(16));
         card.setBackground(shape(CARD, 14));
+        LinearLayout head = row();
         TextView title = text("使用说明", 15, INK);
         title.setTypeface(null, Typeface.BOLD);
-        card.addView(title);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(text("查看全文 ›", 12, BLUE));
+        card.addView(head);
         gap(card, 8);
         String[] notes = {
                 "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。",
@@ -531,10 +535,75 @@ public class MainActivity extends Activity {
             card.addView(line);
             gap(card, 4);
         }
+        card.setOnClickListener(v -> showUsageNotes());
         return card;
     }
 
-    private View settingsItem(String title, String subtitle, View.OnClickListener click) {        LinearLayout card = row();
+    private static final String NOTES_URL = "https://yin-hush.github.io/ShowerLite/notes.md";
+    private static final String NOTES_FALLBACK =
+            "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n"
+            + "· 复制的登录信息（Token）切勿发给他人；本工具只在手机本地保存信息，泄露后果自负。\n"
+            + "· 慧生活支持短信登录与凭证（Token）登录；网页版需用 App 复制的 Token。\n"
+            + "· 胖乖出水口支持立即/延迟接水，延迟时长可点击分:秒修改。";
+
+    /** 使用说明：先显示缓存/内置文本，再后台拉取仓库最新版（超时或失败则保持旧内容）。 */
+    private void showUsageNotes() {
+        final TextView body = new TextView(this);
+        body.setTextSize(13);
+        body.setTextColor(INK);
+        body.setLineSpacing(dp(4), 1f);
+        body.setPadding(dp(16), dp(10), dp(16), dp(10));
+        String cached = store.notesCache();
+        body.setText(cached.isEmpty() ? NOTES_FALLBACK : cached);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(body);
+        new AlertDialog.Builder(this)
+                .setTitle("使用说明")
+                .setView(sc)
+                .setPositiveButton("关闭", null)
+                .setNeutralButton("复制全部", (a, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("notes", body.getText().toString()));
+                    Toast.makeText(this, "说明已复制", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+        worker.execute(() -> {
+            final String fresh = fetchNotes();
+            if (fresh != null) {
+                store.notesCache(fresh);
+                handler.post(() -> {
+                    if (!isFinishing() && body.isAttachedToWindow()) body.setText(fresh);
+                });
+            }
+        });
+    }
+
+    /** 拉取说明文档；失败或超时返回 null（保证不覆盖旧的说明）。 */
+    private String fetchNotes() {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(NOTES_URL).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(4000);
+            c.setRequestProperty("User-Agent", "ShowerLite-Android");
+            if (c.getResponseCode() != 200) return null;
+            try (java.io.InputStream in = c.getInputStream();
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                String txt = out.toString("UTF-8").trim();
+                return txt.length() < 10 ? null : txt;
+            }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private View settingsItem(String title, String subtitle, View.OnClickListener click) {
+        LinearLayout card = row();
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         card.setBackground(shape(CARD, 14));
         LinearLayout col = column();
