@@ -564,9 +564,9 @@ public class MainActivity extends Activity {
             list.addView(moduleRow(MOD_PG, list));
         }
 
-        ScrollView sc = new ScrollView(this);
-        sc.addView(box);
-        new AlertDialog.Builder(this).setTitle("模块设置").setView(sc)
+        // 不要再套 ScrollView：竖向滚动容器会在 ACTION_MOVE 时抢走手势，
+        // 导致拖动"大部分时候没反应"（两行内容也不需要滚动）
+        new AlertDialog.Builder(this).setTitle("模块设置").setView(box)
                 .setNegativeButton("关闭", null).show();
     }
 
@@ -582,7 +582,9 @@ public class MainActivity extends Activity {
         r.setLayoutParams(lp);
 
         TextView handle = text("⠿", 20, GRAY);
-        handle.setPadding(dp(6), dp(16), dp(12), dp(16));
+        handle.setGravity(Gravity.CENTER);
+        handle.setClickable(true);
+        handle.setPadding(dp(10), dp(18), dp(14), dp(18));
         r.addView(handle);
 
         CheckBox cb = new CheckBox(this);
@@ -610,6 +612,8 @@ public class MainActivity extends Activity {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         startY = e.getRawY();
+                        // 让所有祖先（Dialog 面板等）不要截获后续 MOVE，否则拖动会断
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                         r.setElevation(dp(10));
                         r.setAlpha(0.96f);
                         return true;
