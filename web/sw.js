@@ -1,5 +1,5 @@
 /* 校园生活 - Service Worker：缓存应用外壳，断网可启动；页面始终优先网络，保证更新即时生效 */
-var CACHE = 'campus-life-v5';
+var CACHE = 'campus-life-v6';
 var SHELL = [
   './',
   './index.html',
@@ -27,11 +27,6 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin) return;
   if (e.request.method !== 'GET') return;
   var isPage = e.request.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('index.html');
-  // 说明文档需要每次取最新，不缓存
-  if (url.pathname.endsWith('notes.md')) {
-    e.respondWith(fetch(e.request).catch(function () { return caches.match(e.request); }));
-    return;
-  }
   if (isPage) {
     // 页面请求：网络优先，失败才回退缓存——确保每次打开都是最新版
     e.respondWith(

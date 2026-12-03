@@ -72,6 +72,10 @@ input:focus{border-color:var(--blue)}
 .notice{font-size:13px;color:var(--sub);min-height:18px;margin:8px 2px}
 .step{font-size:14px;line-height:1.7;margin:6px 0}
 .opt{display:block;width:100%;text-align:left;margin:6px 0}
+.mrow{display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.mrow.dragging{box-shadow:0 8px 20px rgba(0,0,0,.18);opacity:.98;position:relative;z-index:5}
+.mhandle{cursor:grab;touch-action:none;color:var(--sub);font-size:18px;padding:0 12px 0 2px;-webkit-user-select:none;user-select:none}
+.mlab{display:flex;align-items:center;gap:8px;flex:1;font-size:15px;color:var(--ink)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(20,24,30,.92);color:#fff;
   padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;max-width:80%;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
@@ -93,7 +97,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.1';
+var VERSION='1.5.2';
 var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
 function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
 function modShow(k){return load('mod_'+k+'_show',true)}
@@ -955,25 +959,34 @@ function settingsPage(){
   $('#main').innerHTML='';$('#main').appendChild(box);
 }
 
-/* ===== 使用说明：在线读取仓库 notes.md，失败则用上次缓存/内置文本 ===== */
+/* ===== 使用说明：在线读取仓库根目录 notes.md，失败则用上次缓存/内置文本 ===== */
 var NOTES_FALLBACK='· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n'
   +'· 复制的登录信息（Token）切勿发给他人；本工具只在本地浏览器保存信息，泄露后果自负。\n'
   +'· 慧生活网页登录需在安卓版「更多 → 复制 Token（CK）」后粘贴登录。\n'
   +'· 胖乖出水口支持立即/延迟接水，延迟时长可点击分:秒修改。';
-async function loadNotes(){
-  try{
+/* 说明文档放在仓库 main 根目录，不随 Pages 部署，改说明只改 md 即可。
+   注意必须用 raw 地址：github.com/.../blob/... 返回的是 HTML 页面且无 CORS 头。
+   jsDelivr 作为备用源（国内有时 raw 域名不可达）。 */
+var NOTES_URLS=[
+  'https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md',
+  'https://cdn.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md'
+];
+function fetchText(url,ms){
+  return new Promise(function(resolve){
     var ctl=typeof AbortController!=='undefined'?new AbortController():null;
-    var timer=ctl?setTimeout(function(){ctl.abort()},3500):null;
-    var r=await fetch('notes.md?t='+Date.now(),ctl?{signal:ctl.signal,cache:'no-store'}:{cache:'no-store'});
-    if(timer)clearTimeout(timer);
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    var txt=await r.text();
-    if(!txt||txt.trim().length<10)throw new Error('内容为空');
-    save('notes_cache',txt);
-    return {text:txt,fresh:true};
-  }catch(e){
-    return {text:load('notes_cache',NOTES_FALLBACK),fresh:false};
+    var timer=setTimeout(function(){if(ctl)ctl.abort();resolve('')},ms);
+    fetch(url+(url.indexOf('?')<0?'?t='+Date.now():''),ctl?{signal:ctl.signal,cache:'no-store'}:{cache:'no-store'})
+      .then(function(r){return r.ok?r.text():''})
+      .then(function(t){clearTimeout(timer);resolve((t||'').trim().length>=10?t:'')})
+      .catch(function(){clearTimeout(timer);resolve('')});
+  });
+}
+async function loadNotes(){
+  for(var i=0;i<NOTES_URLS.length;i++){
+    var txt=await fetchText(NOTES_URLS[i],i===0?3000:2500);
+    if(txt){save('notes_cache',txt);return {text:txt,fresh:true}}
   }
+  return {text:load('notes_cache',NOTES_FALLBACK),fresh:false};
 }
 function showUsage(){
   var box=el('div',{style:'font-size:13px;line-height:1.75;white-space:pre-wrap;max-height:55vh;overflow:auto;word-break:break-word'});
@@ -1064,21 +1077,64 @@ function render(){
   else settingsPage();
 }
 function showModSettings(){
-  var o=modOrder(),h=modShow('hui'),p=modShow('pg');
-  function reopen(){render();setTimeout(showModSettings,60)}
-  dialog('模块设置',el('div',{},[
-    el('button',{class:'opt',text:'顺序：'+(o==='pg,hui'?'胖乖生活 → 慧生活':'慧生活 → 胖乖生活')+'（点击切换）',onclick:function(){
-      save('mod_order',o==='pg,hui'?'hui,pg':'pg,hui');$('#modal').classList.remove('show');reopen();
-    }}),
-    el('button',{class:'opt',text:(h?'✓ ':'　')+'显示慧生活',onclick:function(){
-      if(h&&!p){toast('至少保留一个模块');return}
-      save('mod_hui_show',!h);$('#modal').classList.remove('show');reopen();
-    }}),
-    el('button',{class:'opt',text:(p?'✓ ':'　')+'显示胖乖生活',onclick:function(){
-      if(p&&!h){toast('至少保留一个模块');return}
-      save('mod_pg_show',!p);$('#modal').classList.remove('show');reopen();
-    }})
-  ]),[{t:'关闭'}]);
+  var box=el('div');
+  box.appendChild(el('div',{class:'muted',text:'按住 ⠿ 拖动调整顺序',style:'margin-bottom:8px'}));
+  var list=el('div');
+  box.appendChild(list);
+  function applyOrder(){
+    var o=Array.prototype.map.call(list.children,function(r){return r.getAttribute('data-k')}).join(',');
+    save('mod_order',o==='pg,hui'?'pg,hui':'hui,pg');
+    renderNav();render();
+  }
+  ['hui','pg'].forEach(function(k){
+    var r=el('div',{class:'mrow'});
+    r.setAttribute('data-k',k);
+    var h=el('span',{class:'mhandle',text:'⠿'});
+    var cb=el('input',{type:'checkbox'});
+    cb.checked=modShow(k);
+    cb.onchange=function(){
+      var other=k==='hui'?'pg':'hui';
+      if(!cb.checked&&!modShow(other)){toast('至少保留一个模块');cb.checked=true;return}
+      save('mod_'+k+'_show',cb.checked);
+      renderNav();render();
+    };
+    r.appendChild(h);
+    r.appendChild(el('label',{class:'mlab'},[cb,el('span',{text:MOD_NAMES[k]||k})]));
+    attachDrag(h,r,list,applyOrder);
+    list.appendChild(r);
+  });
+  if(modOrder()==='pg,hui')list.insertBefore(list.children[1],list.children[0]);
+  dialog('模块设置',box,[{t:'关闭'}]);
+}
+/* 拖动排序：按住 ⠿ 上下拖，越过半行高就与相邻行换位 */
+function attachDrag(handle,row,list,done){
+  var startY=0,active=false;
+  handle.addEventListener('pointerdown',function(e){
+    e.preventDefault();
+    active=true;startY=e.clientY;
+    row.classList.add('dragging');
+    try{handle.setPointerCapture(e.pointerId)}catch(err){}
+    row.style.transform='translateY(0px)';
+  });
+  handle.addEventListener('pointermove',function(e){
+    if(!active)return;
+    var dy=e.clientY-startY;
+    row.style.transform='translateY('+dy+'px)';
+    var kids=list.children,i=Array.prototype.indexOf.call(kids,row),hh=row.offsetHeight+8;
+    if(dy>hh/2&&i<kids.length-1){
+      list.insertBefore(kids[i+1],row);startY+=hh;dy-=hh;row.style.transform='translateY('+dy+'px)';
+    }else if(dy<-hh/2&&i>0){
+      list.insertBefore(row,kids[i-1]);startY-=hh;dy+=hh;row.style.transform='translateY('+dy+'px)';
+    }
+  });
+  function end(){
+    if(!active)return;
+    active=false;row.classList.remove('dragging');row.style.transform='';
+    done();
+  }
+  handle.addEventListener('pointerup',end);
+  handle.addEventListener('pointercancel',end);
+  handle.addEventListener('lostpointercapture',end);
 }
 $('#modal').addEventListener('click',function(e){if(e.target===this)this.classList.remove('show')});
 applyTheme();

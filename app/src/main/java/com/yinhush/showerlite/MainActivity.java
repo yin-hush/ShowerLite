@@ -22,6 +22,7 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.widget.PopupMenu;
 import android.view.View;
 import android.view.ViewGroup;
@@ -29,6 +30,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Space;
@@ -523,45 +525,133 @@ public class MainActivity extends Activity {
     }
 
     /** 模块设置：调整顺序与是否展示。 */
+    private static final String MOD_HUI = "hui", MOD_PG = "pg";
+
+    private String moduleName(String key) { return MOD_PG.equals(key) ? "胖乖生活" : "慧生活"; }
+
+    /** 顺序/显示状态变化后的统一处理：重建导航、必要时切换当前模块、刷新设置页。 */
+    private void applyModuleChange() {
+        rebuildNav();
+        boolean curHidden = !settingsMode
+                && (pangGuaiMode ? !store.moduleShow(MOD_PG) : !store.moduleShow(MOD_HUI));
+        if (curHidden) {
+            switchModule(store.moduleShow(MOD_HUI) ? 0 : store.moduleShow(MOD_PG) ? 1 : 2);
+        }
+        if (settingsMode) {
+            settingsView = buildSettingsView();
+            syncModuleView();
+        }
+    }
+
+    /** 模块设置：拖动 ⠿ 调整顺序，勾选框控制是否显示（至少保留一个）。 */
     private void showModuleSettings() {
-        final boolean pgFirst = store.moduleOrder().startsWith("pg");
-        final boolean showHui = store.moduleShow("hui"), showPg = store.moduleShow("pg");
-        String[] items = {
-                "顺序：" + (pgFirst ? "胖乖生活 → 慧生活" : "慧生活 → 胖乖生活") + "（点击切换）",
-                (showHui ? "☑ " : "☐ ") + "显示慧生活",
-                (showPg ? "☑ " : "☐ ") + "显示胖乖生活"
-        };
-        new AlertDialog.Builder(this).setTitle("模块设置")
-                .setItems(items, (a, n) -> {
-                    if (n == 0) {
-                        store.moduleOrder(pgFirst ? "hui,pg" : "pg,hui");
-                    } else if (n == 1) {
-                        if (showHui && !showPg) {
-                            Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        store.moduleShow("hui", !showHui);
-                    } else {
-                        if (showPg && !showHui) {
-                            Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        store.moduleShow("pg", !showPg);
-                    }
-                    rebuildNav();
-                    // 当前模块被隐藏时跳到仍然可见的模块
-                    boolean curHidden = (settingsMode ? false : (pangGuaiMode ? !store.moduleShow("pg") : !store.moduleShow("hui")));
-                    if (curHidden) {
-                        switchModule(store.moduleShow("hui") ? 0 : store.moduleShow("pg") ? 1 : 2);
-                    }
-                    if (settingsMode) {
-                        settingsView = buildSettingsView();
-                        syncModuleView();
-                    }
-                    showModuleSettings();
-                })
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(10), dp(20), dp(2));
+        box.addView(text("按住 ⠿ 拖动调整顺序", 12, GRAY));
+        gap(box, 8);
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        box.addView(list);
+
+        // 按已保存的顺序建行：先放行，再按顺序 addView
+        String order = store.moduleOrder();
+        if (order.startsWith(MOD_PG)) {
+            list.addView(moduleRow(MOD_PG, list));
+            list.addView(moduleRow(MOD_HUI, list));
+        } else {
+            list.addView(moduleRow(MOD_HUI, list));
+            list.addView(moduleRow(MOD_PG, list));
+        }
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
+        new AlertDialog.Builder(this).setTitle("模块设置").setView(sc)
                 .setNegativeButton("关闭", null).show();
     }
+
+    /** 一行：⠿ 拖动手柄 + 模块名勾选框（勾选框旁不再写“显示”二字）。 */
+    private View moduleRow(final String key, final LinearLayout list) {
+        final LinearLayout r = row();
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(8), 0, dp(8), 0);
+        r.setBackground(shape(CARD, 12));
+        r.setTag(key);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(6);
+        r.setLayoutParams(lp);
+
+        TextView handle = text("⠿", 20, GRAY);
+        handle.setPadding(dp(6), dp(16), dp(12), dp(16));
+        r.addView(handle);
+
+        CheckBox cb = new CheckBox(this);
+        cb.setText(moduleName(key));
+        cb.setTextSize(15);
+        cb.setTextColor(INK);
+        cb.setChecked(store.moduleShow(key));
+        cb.setOnCheckedChangeListener((b, on) -> {
+            String other = MOD_HUI.equals(key) ? MOD_PG : MOD_HUI;
+            if (!on && !store.moduleShow(other)) {
+                Toast.makeText(this, "至少保留一个模块", Toast.LENGTH_SHORT).show();
+                b.setChecked(true);
+                return;
+            }
+            store.moduleShow(key, on);
+            applyModuleChange();
+        });
+        r.addView(cb, new LinearLayout.LayoutParams(0, -2, 1));
+
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float startY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startY = e.getRawY();
+                        r.setElevation(dp(10));
+                        r.setAlpha(0.96f);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dy = e.getRawY() - startY;
+                        r.setTranslationY(dy);
+                        int idx = list.indexOfChild(r), n = list.getChildCount();
+                        float half = r.getHeight() * 0.5f;
+                        // 越过半行高就与相邻行交换位置（视觉上跟随手指）
+                        if (dy > half && idx < n - 1) {
+                            list.removeView(r);
+                            list.addView(r, idx + 1);
+                            startY += r.getHeight();
+                            r.setTranslationY(e.getRawY() - startY);
+                        } else if (dy < -half && idx > 0) {
+                            list.removeView(r);
+                            list.addView(r, idx - 1);
+                            startY -= r.getHeight();
+                            r.setTranslationY(e.getRawY() - startY);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        r.animate().translationY(0).setDuration(120).start();
+                        r.setElevation(0);
+                        r.setAlpha(1f);
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < list.getChildCount(); i++) {
+                            if (i > 0) sb.append(',');
+                            sb.append(list.getChildAt(i).getTag());
+                        }
+                        store.moduleOrder(sb.toString());
+                        applyModuleChange();
+                        return true;
+                }
+                return false;
+            }
+        });
+        return r;
+    }
+
 
     /** 软件日志：开关 / 查看复制 / 清除。 */    private void showLogMenu() {
         final boolean on = AppLog.enabled(this);
@@ -627,7 +717,11 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private static final String NOTES_URL = "https://yin-hush.github.io/ShowerLite/notes.md";
+    // 说明文档放在仓库 main 根目录，不经过 Pages 部署；改说明只改 md 即可
+    private static final String[] NOTES_URLS = {
+            "https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md",
+            "https://cdn.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md"
+    };
     private static final String NOTES_FALLBACK =
             "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n"
             + "· 复制的登录信息（Token）切勿发给他人；本工具只在手机本地保存信息，泄露后果自负。\n"
@@ -666,13 +760,21 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** 拉取说明文档；失败或超时返回 null（保证不覆盖旧的说明）。 */
+    /** 拉取说明文档：按顺序尝试多个源；全部失败返回 null（保证不覆盖旧的说明）。 */
     private String fetchNotes() {
+        for (String url : NOTES_URLS) {
+            String txt = fetchText(url);
+            if (txt != null && txt.length() >= 10) return txt;
+        }
+        return null;
+    }
+
+    private String fetchText(String url) {
         java.net.HttpURLConnection c = null;
         try {
-            c = (java.net.HttpURLConnection) new java.net.URL(NOTES_URL).openConnection();
-            c.setConnectTimeout(4000);
-            c.setReadTimeout(4000);
+            c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(3500);
+            c.setReadTimeout(3500);
             c.setRequestProperty("User-Agent", "ShowerLite-Android");
             if (c.getResponseCode() != 200) return null;
             try (java.io.InputStream in = c.getInputStream();
@@ -680,13 +782,21 @@ public class MainActivity extends Activity {
                 byte[] buf = new byte[4096];
                 int n;
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                String txt = out.toString("UTF-8").trim();
-                return txt.length() < 10 ? null : txt;
+                return out.toString("UTF-8").trim();
             }
         } catch (Exception e) {
+            AppLog.add(this, "说明", "读取失败: " + hostOf(url));
             return null;
         } finally {
             if (c != null) c.disconnect();
+        }
+    }
+
+    private static String hostOf(String url) {
+        try {
+            return new java.net.URL(url).getHost();
+        } catch (Exception e) {
+            return url;
         }
     }
 
