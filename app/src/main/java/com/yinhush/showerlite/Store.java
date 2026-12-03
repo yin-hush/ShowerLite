@@ -120,6 +120,13 @@ final class Store {
     String pgPayMethod() { return prefs.getString("pg_pay_method", "15"); }
     void pgPayMethod(String method) { prefs.edit().putString("pg_pay_method", method).apply(); }
 
+    /** 延迟接水秒数，默认 30，范围 5~300。 */
+    int pgDelaySec() {
+        int v = prefs.getInt("pg_delay_sec", 30);
+        return Math.max(5, Math.min(300, v));
+    }
+    void pgDelaySec(int sec) { prefs.edit().putInt("pg_delay_sec", Math.max(5, Math.min(300, sec))).apply(); }
+
     // ===== 胖乖生活模块独立登录态 =====
     String pgPhone() { return prefs.getString("pg_phone", ""); }
 

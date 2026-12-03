@@ -466,14 +466,54 @@ public class MainActivity extends Activity {
         page.addView(settingsItem("检查更新", "当前版本 " + versionName(), v -> checkUpdate()));
         gap(page, 12);
         page.addView(settingsItem("关于", "版本说明与免责声明", v -> showAbout()));
+        gap(page, 12);
+        page.addView(settingsItem("软件日志", "可开关，最近 100 条，便于报错排查", v -> showLogMenu()));
         gap(page, 26);
         page.addView(usageNote());
 
         return page;
     }
 
-    /** 设置页底部使用说明（常驻展示，不弹窗）。 */
-    private View usageNote() {
+    /** 软件日志：开关 / 查看复制 / 清除。 */
+    private void showLogMenu() {
+        final boolean on = AppLog.enabled(this);
+        new AlertDialog.Builder(this)
+                .setTitle("软件日志")
+                .setMessage(on
+                        ? "已开启：只在本机记录最近 100 条关键动作与错误（约 20KB），不记录 Token 与手机号。"
+                        : "已关闭：不记录任何日志。")
+                .setPositiveButton("查看并复制", (a, w) -> showLogContent())
+                .setNeutralButton(on ? "关闭日志" : "开启日志", (a, w) -> {
+                    AppLog.setEnabled(this, !on);
+                    Toast.makeText(this, !on ? "日志已开启" : "日志已关闭", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("清除", (a, w) -> {
+                    AppLog.clear(this);
+                    Toast.makeText(this, "日志已清除", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private void showLogContent() {
+        TextView box = new TextView(this);
+        box.setText(AppLog.read(this));
+        box.setTextSize(11);
+        box.setTextColor(INK);
+        box.setTypeface(Typeface.MONOSPACE);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
+        new AlertDialog.Builder(this).setTitle("运行日志")
+                .setView(sc)
+                .setPositiveButton("复制全部", (a, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("log", AppLog.read(this)));
+                    Toast.makeText(this, "日志已复制", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("关闭", null).show();
+    }
+
+    /** 设置页底部使用说明（常驻展示，不弹窗）。 */    private View usageNote() {
         LinearLayout card = column();
         card.setPadding(dp(16), dp(14), dp(16), dp(16));
         card.setBackground(shape(CARD, 14));
@@ -657,7 +697,16 @@ public class MainActivity extends Activity {
     }
 
     private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed) {
-        if (busy) return;
+        job(task, done, failed, false);
+    }
+
+    /**
+     * @param force true 表示忽略 busy（用户主动操作优先，不能被静默丢弃）。
+     *              busy 必须先复位再判断 epoch：否则切换页面/重建视图时 busy 永久为 true，
+     *              之后所有点击都静默失效（表现为「界面卡死」）。
+     */
+    private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed, boolean force) {
+        if (busy && !force) return;
         busy = true;
         updateCooldown();
         updateRefreshButton();
@@ -666,19 +715,22 @@ public class MainActivity extends Activity {
             try {
                 T result = task.call();
                 handler.post(() -> {
-                    if (epoch != generation || isFinishing()) return;
                     busy = false;
-                    done.accept(result);
                     updateCooldown();
                     updateRefreshButton();
+                    if (epoch != generation || isFinishing()) return;
+                    try { done.accept(result); } catch (Exception e) { AppLog.add(this, "ERR", "回调异常：" + safeError(e)); }
                 });
             } catch (Exception error) {
+                AppLog.add(this, "ERR", safeError(error));
                 handler.post(() -> {
-                    if (epoch != generation || isFinishing()) return;
                     busy = false;
-                    if (!handleExpired(error)) failed.accept(error);
                     updateCooldown();
                     updateRefreshButton();
+                    if (epoch != generation || isFinishing()) return;
+                    try {
+                        if (!handleExpired(error)) failed.accept(error);
+                    } catch (Exception ignored) {}
                 });
             }
         });
@@ -1105,6 +1157,14 @@ public class MainActivity extends Activity {
         name.setTypeface(null, Typeface.BOLD);
         name.setMaxLines(2);
         head.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        if (d.status >= 0) {
+            boolean run = d.running;
+            int col = run ? 0xFFB4703F : 0xFF4F7A5B;
+            TextView badge = text("● " + (run ? "使用中" : "空闲"), 12, col);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+            bp.rightMargin = dp(8);
+            head.addView(badge, bp);
+        }
         TextView pin = text(d.pinned ? "已置顶" : "置顶", 12, BLUE);
         pin.setOnClickListener(v -> {
             d.pinned = !d.pinned;
@@ -1115,7 +1175,7 @@ public class MainActivity extends Activity {
         card.addView(head);
         gap(card, 6);
 
-        TextView sub = text(d.typeName() + "  ·  编号 " + d.id + "  ·  " + state(d), 12, GRAY);
+        TextView sub = text(d.typeName() + "  ·  编号 " + d.id, 12, GRAY);
         sub.setMaxLines(1);
         card.addView(sub);
         gap(card, 12);
@@ -1469,7 +1529,7 @@ public class MainActivity extends Activity {
     }
 
     private void control(Device d, boolean start) {
-        if (busy) return;
+        // 不再因 busy 直接返回：静默丢弃用户点击会表现为「界面卡死」
         if (start && !Device.simple(d.dtype)) {
             // 洗烘/吹风等有模式或通道，先拉选项让用户挑
             final String t = token;
@@ -1482,7 +1542,7 @@ public class MainActivity extends Activity {
                             showOptionDialog(d, options);
                         }
                     },
-                    e -> doControl(d, true, ""));
+                    e -> doControl(d, true, ""), true);
             return;
         }
         doControl(d, start, "");
@@ -1504,7 +1564,6 @@ public class MainActivity extends Activity {
     }
 
     private void doControl(Device d, boolean start, final String args) {
-        if (busy) return;
         final String t = token;
         final boolean was = d.running;
         final long previousStart = d.ownStart;
@@ -1528,6 +1587,7 @@ public class MainActivity extends Activity {
         }, r -> {
             d.checkedAt = System.currentTimeMillis();
             lastPoll = SystemClock.elapsedRealtime();
+            AppLog.add(this, "CTRL", (start ? "开启" : "结束") + " " + d.id + " 成功");
             setMessage(start ? "已开启" + d.typeName() : "已结束", false);
             save();
             renderDevices();
@@ -1544,6 +1604,6 @@ public class MainActivity extends Activity {
             save();
             renderDevices();
             setMessage(safeError(e), true);
-        });
+        }, true);
     }
 }

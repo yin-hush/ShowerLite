@@ -272,7 +272,16 @@ final class PangGuaiPage {
     }
 
     private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed) {
-        if (busy) return;
+        job(task, done, failed, false);
+    }
+
+    /**
+     * @param force true 表示忽略 busy（用户已做出选择，不能被静默丢弃）。
+     *              注意：busy 必须在回调里**先复位**，否则页面切换(epoch 变化)或异常时
+     *              会永久卡在 busy=true，之后所有操作静默失效（“点出水口没反应”）。
+     */
+    private <T> void job(Callable<T> task, Consumer<T> done, Consumer<Exception> failed, boolean force) {
+        if (busy && !force) return;
         busy = true;
         updateCooldown();
         final int epoch = generation;
@@ -280,17 +289,18 @@ final class PangGuaiPage {
             try {
                 T r = task.call();
                 handler.post(() -> {
-                    if (epoch != generation) return;
                     busy = false;
-                    done.accept(r);
                     updateCooldown();
+                    if (epoch != generation) return;
+                    try { done.accept(r); } catch (Exception e) { AppLog.add(activity, "ERR", "回调异常：" + safeError(e)); }
                 });
             } catch (Exception e) {
+                AppLog.add(activity, "ERR", safeError(e));
                 handler.post(() -> {
-                    if (epoch != generation) return;
                     busy = false;
-                    failed.accept(e);
                     updateCooldown();
+                    if (epoch != generation) return;
+                    try { failed.accept(e); } catch (Exception ignored) {}
                 });
             }
         });
@@ -773,6 +783,7 @@ final class PangGuaiPage {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("退出", (a, w) -> {
                     generation++;
+                    cancelPendingStart();
                     // 仅清本机缓存，不调服务端退出接口（避免吊销帮他人取到的 Token）
                     store.pgLogout();
                     token = "";
@@ -885,13 +896,13 @@ final class PangGuaiPage {
     }
 
     private void startWater(final PangGuaiApi.Device device) {
-        if (busy) return;
+        cancelPendingStart();
         fetchSkusAndStart(token, device, store.pgPayMethod());
     }
 
     /** 先取 SKU（出水口）列表，多个出水口让用户选，再启动。 */
     private void fetchSkusAndStart(final String t, final PangGuaiApi.Device device, final String method) {
-        if (busy) return;
+        // 不再因 busy 静默返回（会表现为点了没反应）
         setMessage("正在读取出水口…", false);
         job(() -> PangGuaiApi.skus(t, device.goodsId), list -> {
             setMessage("", false);
@@ -902,18 +913,130 @@ final class PangGuaiPage {
             if (list.size() == 1) {
                 doStart(t, device, method, list.get(0).skuId, list.get(0).name);
             } else {
-                String[] names = new String[list.size()];
-                for (int i = 0; i < list.size(); i++) {
-                    names[i] = list.get(i).name + "（" + list.get(i).skuId + "）";
-                }
-                new AlertDialog.Builder(activity).setTitle("选择出水口")
-                        .setItems(names, (a, which) -> {
-                            PangGuaiApi.Sku s = list.get(which);
-                            doStart(t, device, method, s.skuId, s.name);
-                        })
-                        .setNegativeButton("取消", null).show();
+                showSkuDialog(t, device, method, list);
             }
-        }, e -> setMessage(safeError(e), true));
+        }, e -> setMessage(safeError(e), true), true);
+    }
+
+    /** 出水口选择：每个出水口下给「立即接水 / 延迟接水（分:秒）」，分秒可点击设置。 */
+    private void showSkuDialog(final String t, final PangGuaiApi.Device device, final String method,
+                               final List<PangGuaiApi.Sku> list) {
+        final LinearLayout box = column();
+        box.setPadding(dp(18), dp(4), dp(18), 0);
+        final AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("选择出水口")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .create();
+        for (final PangGuaiApi.Sku s : list) {
+            LinearLayout item = column();
+            item.setPadding(0, dp(10), 0, dp(12));
+            TextView nm = text(s.name + "（" + s.skuId + "）", 15, INK);
+            item.addView(nm);
+            gap(item, 8);
+
+            LinearLayout btnRow = row();
+            Button now = button("立即接水", true, v -> {
+                dialog.dismiss();
+                doStart(t, device, method, s.skuId, s.name);
+            });
+            btnRow.addView(now, new LinearLayout.LayoutParams(0, dp(46), 1));
+            Button later = button("", false, v -> {
+                dialog.dismiss();
+                scheduleStart(t, device, method, s.skuId, s.name);
+            });
+            later.setText(delayLabel(store.pgDelaySec()));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1);
+            lp.leftMargin = dp(8);
+            btnRow.addView(later, lp);
+            item.addView(btnRow);
+
+            // 分:秒 可点击修改（换色，提示可点）
+            TextView setTime = new TextView(activity);
+            String timeText = fmtDelay(store.pgDelaySec());
+            String full = "延迟时长 " + timeText + "　点击修改";
+            android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(full);
+            int startIdx = full.indexOf(timeText);
+            ssb.setSpan(new android.text.style.ForegroundColorSpan(BLUE),
+                    startIdx, startIdx + timeText.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            setTime.setText(ssb);
+            setTime.setTextSize(12);
+            setTime.setTextColor(GRAY);
+            setTime.setPadding(0, dp(8), 0, 0);
+            setTime.setOnClickListener(v -> {
+                dialog.dismiss();
+                showDelaySetter();
+            });
+            item.addView(setTime);
+
+            box.addView(item);
+        }
+        dialog.show();
+    }
+
+    /** 延迟按钮文案：“延迟 00:30”，时间部分用主题色。 */
+    private CharSequence delayLabel(int sec) {
+        String time = fmtDelay(sec);
+        String full = "延迟 " + time;
+        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(full);
+        ssb.setSpan(new android.text.style.ForegroundColorSpan(BLUE),
+                full.length() - time.length(), full.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return ssb;
+    }
+
+    private String fmtDelay(int sec) {
+        return String.format(java.util.Locale.CHINA, "%02d:%02d", sec / 60, sec % 60);
+    }
+
+    /** 修改默认延迟秒数（默认 30 秒）。 */
+    private void showDelaySetter() {
+        final EditText input = new EditText(activity);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setText(String.valueOf(store.pgDelaySec()));
+        input.setHint("秒数，5~300");
+        new AlertDialog.Builder(activity).setTitle("延迟接水时长（秒）")
+                .setView(input)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (a, w) -> {
+                    try {
+                        int v = Integer.parseInt(input.getText().toString().trim());
+                        if (v < 5 || v > 300) {
+                            Toast.makeText(activity, "请输入 5~300 秒", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        store.pgDelaySec(v);
+                        Toast.makeText(activity, "已设置：" + fmtDelay(v), Toast.LENGTH_SHORT).show();
+                    } catch (Exception e) {
+                        Toast.makeText(activity, "请输入数字", Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
+    }
+
+    private Runnable pendingStart;
+
+    /** 到点后自动执行解锁接水。 */
+    private void scheduleStart(final String t, final PangGuaiApi.Device device, final String method,
+                               final String skuId, final String skuName) {
+        cancelPendingStart();
+        final int sec = store.pgDelaySec();
+        setMessage("已预约 " + sec + " 秒后开始接水，请提前放好容器", false);
+        Toast.makeText(activity, "将在 " + fmtDelay(sec) + " 后开始接水", Toast.LENGTH_SHORT).show();
+        AppLog.add(activity, "DELAY", "预约 " + sec + "s 开始接水 sku=" + skuId);
+        pendingStart = () -> {
+            pendingStart = null;
+            Toast.makeText(activity, "延迟时间到，正在开始接水", Toast.LENGTH_SHORT).show();
+            doStart(t, device, method, skuId, skuName);
+        };
+        handler.postDelayed(pendingStart, sec * 1000L);
+    }
+
+    private void cancelPendingStart() {
+        if (pendingStart != null) {
+            handler.removeCallbacks(pendingStart);
+            pendingStart = null;
+        }
     }
 
     /** 解锁成功提示（参照官方：蓝色标题 + 操作指引，无结束按钮）。 */
@@ -973,6 +1096,7 @@ final class PangGuaiPage {
             // 解锁成功：立即提示 + 刷新状态，界面恢复可操作
             showUnlockSuccess(device, skuName);
             setMessage("已解锁，结束后将自动计费", false);
+            AppLog.add(activity, "START", "解锁成功 设备=" + device.goodsId + " sku=" + skuId + " order=" + u.orderNo);
             loadDevices(true);
             // 订单轮询计费放到独立线程，不占用 busy，不阻塞界面
             final int epoch = generation;
@@ -994,6 +1118,6 @@ final class PangGuaiPage {
                     }
                 } catch (Exception ignored) {}
             });
-        }, e -> setMessage(safeError(e), true));
+        }, e -> setMessage(safeError(e), true), true);
     }
 }

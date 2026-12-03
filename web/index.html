@@ -97,7 +97,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.4.0';
+var VERSION='1.5.0';
 var module=Number(sessionStorage.getItem('campus_mod')||0);
 var store={};
 var busy=false;
@@ -408,11 +408,17 @@ function huiHome(){
     }
     arr.forEach(function(d){
       var c=el('div',{class:'card'});
-      c.appendChild(el('div',{text:d.name||('设备 '+d.id),style:'font-weight:700;font-size:16px;margin-bottom:6px'}));
-      c.appendChild(el('div',{class:'muted',text:typeName(d.dtype)+' · 编号 '+d.id}));
-      // 状态随轮询更新：99=空闲，其它=使用中（与安卓端一致）
-      var stTxt=d.status===undefined||d.status===null?'检测中…':(d.running?'使用中':'空闲');
-      c.appendChild(el('div',{class:'muted',text:'状态：'+stTxt,style:'margin-top:2px;'+(d.running?'color:var(--red);font-weight:700':'')}));
+      var head=el('div',{class:'row'});
+      head.appendChild(el('div',{class:'grow',text:d.name||('设备 '+d.id),style:'font-weight:700;font-size:16px'}));
+      // 状态角标与胖乖生活一致：● 空闲（绿）/ ● 使用中（橙）
+      if(d.status!==undefined&&d.status!==null){
+        var run=!!d.running;
+        head.appendChild(el('span',{class:'badge',text:'● '+(run?'使用中':'空闲'),style:'color:'+(run?'var(--orange)':'var(--green)')}));
+      }else{
+        head.appendChild(el('span',{class:'badge',text:'● 检测中',style:'color:var(--sub)'}));
+      }
+      c.appendChild(head);
+      c.appendChild(el('div',{class:'muted',text:typeName(d.dtype)+' · 编号 '+d.id,style:'margin-top:6px'}));
       c.appendChild(el('div',{class:'space'}));
       c.appendChild(el('button',{class:'primary',text:d.running?'停止':'开始'+typeName(d.dtype),style:'width:100%',onclick:function(){huiControl(d,!d.running)}}));
       list.appendChild(c);
@@ -507,7 +513,8 @@ function updateAccountTexts(){
   }
 }
 async function huiControl(d,start){
-  if(busy)return;busy=true;
+  if(busy){toast('正在处理上一个请求，请稍候再点');return}
+  busy=true;
   var t=store.hui.token;
   if(window._huiNotice)window._huiNotice.textContent=start?'正在开启…':'正在结束…';
   try{
@@ -807,7 +814,8 @@ async function pgRefresh(){
   busy=false;
 }
 async function pgStart(d){
-  if(busy)return;busy=true;var t=store.pg.token;
+  if(busy){toast('正在处理上一个请求，请稍候再点');return}
+  busy=true;var t=store.pg.token;
   if(window._pgNotice)window._pgNotice.textContent='正在读取出水口…';
   try{
     var j=await qk('goods/normal/skus',{goodsId:d.goodsId},t);
