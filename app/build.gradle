@@ -1,5 +1,31 @@
 plugins { id 'com.android.application' }
 
+// 构建时把仓库根目录的 notes.md 生成为 Java 常量，作为「离线内置说明」，
+// 保证内置文本与发布时的说明文档一致（改说明后重新构建即可同步）。
+def notesFile = rootProject.file('notes.md')
+def genNotesDir = new File(buildDir, 'generated/notes')
+
+def genBuildNotes = tasks.register('genBuildNotes') {
+    inputs.file(notesFile)
+    outputs.dir(genNotesDir)
+    doLast {
+        def md = notesFile.getText('UTF-8').trim()
+        def esc = md.replace('\\', '\\\\').replace('"', '\\"')
+                    .replace('\r', '').replace('\n', '\\n')
+        def f = new File(genNotesDir, 'com/yinhush/showerlite/BuildNotes.java')
+        f.parentFile.mkdirs()
+        f.text = 'package com.yinhush.showerlite;\n\n' +
+                 'public final class BuildNotes {\n' +
+                 '    private BuildNotes() {}\n' +
+                 '    /** 由 notes.md 在构建时生成，勿手改。 */\n' +
+                 '    public static final String FALLBACK = "' + esc + '";\n' +
+                 '}\n'
+    }
+}
+
+tasks.matching { it.name.startsWith('compile') && it.name.endsWith('JavaWithJavac') }
+     .configureEach { dependsOn(genBuildNotes) }
+
 android {
     namespace 'com.yinhush.showerlite'
     compileSdk 35
@@ -10,6 +36,10 @@ android {
         targetSdk 35
         versionCode 22
         versionName '1.5.6'
+    }
+
+    sourceSets {
+        main { java.srcDir genNotesDir }
     }
 
     signingConfigs {

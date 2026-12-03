@@ -1051,11 +1051,13 @@ function settingsPage(){
 }
 
 /* ===== 使用说明：在线读取仓库根目录 notes.md，失败则用上次缓存/内置文本 ===== */
+/* NOTES_FALLBACK_BEGIN（部署时由 pages.yml 用仓库根目录 notes.md 覆盖，勿手改） */
 var NOTES_FALLBACK='（离线内置摘要，联网后点「重新获取」获取完整说明）\n\n'
   +'· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n'
   +'· 复制的登录信息（Token）切勿发给他人；本工具只在本地保存信息，泄露后果自负。\n'
   +'· 想让凭证真正失效：在官方 App 重新登录或修改密码。\n'
   +'· 胖乖出水口支持立即/延迟接水，延迟时长可点击分:秒修改。';
+/* NOTES_FALLBACK_END */
 /* 说明文档放在仓库 main 根目录，不随 Pages 部署，改说明只改 md 即可。
    注意必须用 raw 地址：github.com/.../blob/... 返回的是 HTML 页面且无 CORS 头。
    jsDelivr 作为备用源（国内有时 raw 域名不可达）。 */

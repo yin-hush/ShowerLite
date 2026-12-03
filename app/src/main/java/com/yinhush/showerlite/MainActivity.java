@@ -758,12 +758,9 @@ public class MainActivity extends Activity {
             "https://gcore.jsdelivr.net/gh/yin-hush/ShowerLite@main/notes.md",
             "https://gh-proxy.com/https://raw.githubusercontent.com/yin-hush/ShowerLite/main/notes.md"
     };
-    private static final String NOTES_FALLBACK =
-            "（离线内置摘要，联网后点「刷新」获取完整说明）\n\n"
-            + "· 胖乖生活充值请在支付宝「胖乖生活」小程序或官方 App 内完成。\n"
-            + "· 复制的登录信息（Token）切勿发给他人；本工具只在手机本地保存信息，泄露后果自负。\n"
-            + "· 想让凭证真正失效：在官方 App 重新登录或修改密码。\n"
-            + "· 胖乖出水口支持立即/延迟接水，延迟时长可点击分:秒修改。";
+    // 内置兜底说明由构建时从仓库根目录 notes.md 生成（见 app/build.gradle 的 genBuildNotes），
+    // 这样 APK 里内置的文本就是发版时的最新说明
+    private static final String NOTES_FALLBACK = BuildNotes.FALLBACK;
 
     /** 使用说明：先显示本地已保存的说明，同时后台拉取；失败会明确提示而不是静默显示旧版。 */
     private void showUsageNotes() {

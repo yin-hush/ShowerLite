@@ -3,9 +3,10 @@ name: Deploy Web App to Pages
 on:
   push:
     branches: [main]
-    # 只有网页文件改动才需要重新部署；说明文档在仓库根目录 notes.md，不经过 Pages
+    # 网页文件改动触发部署；notes.md 改动也部署一次，好把最新说明内联进 HTML
     paths:
       - 'web/**'
+      - 'notes.md'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -26,6 +27,27 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      # 把 notes.md 内联进 index.html 的内置兜底文本：离线首开也能看到最新说明
+      - name: Inline notes.md into index.html
+        run: |
+          python3 - <<'PY'
+          import json, re, pathlib
+          md = pathlib.Path('notes.md').read_text(encoding='utf-8').strip()
+          lit = json.dumps(md, ensure_ascii=False)   # JSON 字符串即合法的 JS 字符串字面量
+          p = pathlib.Path('web/index.html')
+          s = p.read_text(encoding='utf-8')
+          new, n = re.subn(r'/\* NOTES_FALLBACK_BEGIN.*?\*/\n.*?/\* NOTES_FALLBACK_END \*/',
+                           '/* NOTES_FALLBACK_BEGIN（由 pages.yml 自动生成） */\n'
+                           'var NOTES_FALLBACK=' + lit + ';\n'
+                           '/* NOTES_FALLBACK_END */',
+                           s, count=1, flags=re.S)
+          if n != 1:
+              raise SystemExit('NOTES_FALLBACK markers not found')
+          p.write_text(new, encoding='utf-8')
+          print('inlined', len(md), 'chars')
+          PY
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
