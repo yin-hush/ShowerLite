@@ -97,7 +97,7 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.7';
+var VERSION='1.5.8';
 var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
 function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
 function modShow(k){return load('mod_'+k+'_show',true)}
@@ -774,6 +774,7 @@ function pgHome(){
   var notice=el('div',{class:'notice'});box.appendChild(notice);
   $('#main').innerHTML='';$('#main').appendChild(box);
   renderTabs();renderList();
+  setTimeout(pgFillStatuses,300);   // 进页面就补一次状态（有缓存先用缓存）
   function renderList(){
     list.innerHTML='';
     var filter=dtypes[active];
@@ -801,6 +802,31 @@ function pgHome(){
 function statusColor(s){if(s.indexOf('空闲')>=0)return 'var(--green)';
   if(s.indexOf('使用')>=0||s.indexOf('工作')>=0)return 'var(--orange)';
   if(s.indexOf('离线')>=0)return 'var(--gray)';return 'var(--blue)'}
+/* 补齐设备实时状态：latestUsed 只返回名称/编号，状态要按 sku 查 goods/water/sync
+   workStatus 2 / 20 = 正在出水（使用中），0/1/10 = 空闲，data 为空(-1) = 空闲。20 秒节流。 */
+var pgStatusAt=0;
+async function pgFillStatuses(){
+  var t=store.pg&&store.pg.token;if(!t)return;
+  if(Date.now()-pgStatusAt<20000)return;
+  var list=(store.pg.devices||[]).slice();if(!list.length)return;
+  pgStatusAt=Date.now();
+  var changed=false;
+  for(var i=0;i<list.length;i++){
+    var d=list[i];
+    try{
+      var sj=await qk('goods/normal/skus',{goodsId:d.goodsId},t);
+      var arr=Array.isArray(sj.data)?sj.data:((sj.data&&(sj.data.data||sj.data.skus))||[]);
+      var first='';
+      if(Array.isArray(arr))for(var k=0;k<arr.length;k++){var id=arr[k].skuId||arr[k].id;if(id){first=String(id);break}}
+      if(!first)continue;
+      var yj=await qk('goods/water/sync',{skuId:first},t);
+      var ws=(yj.data&&yj.data.workStatus!=null)?Number(yj.data.workStatus):-1;
+      var st=(ws===2||ws===20)?'使用中':((ws===0||ws===1||ws===10||ws===-1)?'空闲':'');
+      if(st&&st!==d.status){d.status=st;changed=true}
+    }catch(e){}
+  }
+  if(changed){save('pg_devices',store.pg.devices);if(window._pgRenderList)window._pgRenderList()}
+}
 function pgTypeName(t){t=Number(t);return t===6?'淋浴':t===10?'洗烘':t===20?'吹风':'饮水'}
 function pgAction(t){t=Number(t);return t===6?'开始淋浴':t===10?'开始洗烘':t===20?'开始吹风':'开始接水'}
 function pgParseDid(raw){var s=(raw||'').trim();
@@ -815,7 +841,8 @@ async function pgRefresh(){
     if(!qkOk(j))throw new Error(qkMsg(j));
     var out=[];collectDevices(j.data,out);
     out.forEach(function(n){var old=store.pg.devices.find(function(x){return x.goodsId===n.goodsId});
-      if(old){n.dtype=old.dtype;n.pinned=old.pinned;if(old.name&&old.name!=='设备')n.name=old.name}});
+      if(old){n.dtype=old.dtype;n.pinned=old.pinned;if(old.name&&old.name!=='设备')n.name=old.name;
+        if(!n.status&&old.status)n.status=old.status}});
     store.pg.devices.forEach(function(old){if(!out.some(function(n){return n.goodsId===old.goodsId}))out.push(old)});
     store.pg.devices=out;save('pg_devices',out);
     try{var b=await qk('user/balance',{},t);
@@ -823,6 +850,7 @@ async function pgRefresh(){
     }catch(e){}
     if(window._pgRenderList)window._pgRenderList();
     if(window._pgNotice)window._pgNotice.textContent='';
+    pgFillStatuses();
     toast('刷新完成');
   }catch(e){if(window._pgNotice)window._pgNotice.textContent=e.message||'刷新失败';toast(e.message||'刷新失败')}
   busy=false;

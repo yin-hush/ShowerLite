@@ -570,6 +570,62 @@ final class PangGuaiPage {
         return "开始接水";
     }
 
+    /** 上次查询设备状态的时刻，用于节流（避免频繁请求被风控）。 */
+    private long lastStatusFill = 0;
+
+    /**
+     * 补齐设备实时状态。
+     *
+     * 「最近使用设备」（goods/latestUsed）只返回 goodsName / goodsId，没有状态字段；
+     * 真实状态要按 sku 查 goods/water/sync 的 data.workStatus：
+     * 2（或新接口的 20）= 正在出水 → 使用中，0/1/10 = 空闲。
+     * 每台设备 2 个请求（先取 skuId 再查 sync），顺序执行，设备少可忽略耗时。
+     */
+    private void fillStatuses(final String t, final List<PangGuaiApi.Device> list) {
+        long now = System.currentTimeMillis();
+        if (now - lastStatusFill < 20000) return;   // 20 秒内不重复查
+        if (list.isEmpty()) return;
+        lastStatusFill = now;
+        final int epoch = generation;
+        final List<PangGuaiApi.Device> targets = new ArrayList<>(list);
+        worker.execute(() -> {
+            boolean changed = false;
+            for (PangGuaiApi.Device d : targets) {
+                try {
+                    List<PangGuaiApi.Sku> skus = PangGuaiApi.skus(t, d.goodsId);
+                    if (skus.isEmpty()) continue;
+                    PangGuaiApi.Sync s = PangGuaiApi.sync(t, skus.get(0).skuId);
+                    String st = statusText(s.workStatus);
+                    if (!st.isEmpty() && !st.equals(d.status)) {
+                        d.status = st;
+                        changed = true;
+                    }
+                } catch (Exception ignored) {
+                    // 单台查不到就跳过，不影响整页
+                }
+            }
+            if (!changed) return;
+            handler.post(() -> {
+                if (epoch == generation && !loginPage) {
+                    store.pgDevices(phone, devices);
+                    renderDevices();
+                }
+            });
+        });
+    }
+
+    /**
+     * workStatus → 文案。
+     * 2（旧口径）/ 20（新口径）= 正在出水 → 使用中；
+     * 0 / 1 / 10 = 空闲；
+     * -1 表示接口正常但 data 为空，即当前没有进行中的出水 → 也是空闲。
+     */
+    private static String statusText(int workStatus) {
+        if (workStatus == 2 || workStatus == 20) return "使用中";
+        if (workStatus == 0 || workStatus == 1 || workStatus == 10 || workStatus == -1) return "空闲";
+        return "";
+    }
+
     private View deviceCard(final PangGuaiApi.Device d) {
         LinearLayout card = column();
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -830,10 +886,14 @@ final class PangGuaiPage {
                 if (match != null) {
                     match.dtype = old.dtype;
                     match.pinned = old.pinned;
+                    // latestUsed 不返回设备状态，先沿用上次查到的值（避免每次刷新闪成"无状态"），
+                    // 真实状态随后由 fillStatuses() 逐台查 sync 补上
+                    if (match.status.isEmpty()) match.status = old.status;
                     if (!old.name.isEmpty() && !old.name.equals("设备") && !old.name.equals(match.name)) {
                         int idx = list.indexOf(match);
                         PangGuaiApi.Device renamed = new PangGuaiApi.Device(match.goodsId, old.name, match.dtype);
                         renamed.pinned = match.pinned;
+                        renamed.status = match.status;
                         if (idx >= 0) list.set(idx, renamed);
                     }
                 } else {
@@ -846,6 +906,7 @@ final class PangGuaiPage {
             if (!balance.isEmpty()) store.pgBalance(phone, balance);
             setMessage("", false);
             renderDevices();
+            fillStatuses(t, devices);
         }, e -> {
             if (epoch != generation || loginPage) return;
             if (isExpired(e)) {
