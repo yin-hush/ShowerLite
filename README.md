@@ -60,6 +60,23 @@ goods/latestUsed      最近设备        goods/normal/skus       查询 SKU
 
 使用说明放在仓库根目录 `notes.md`，App 与网页打开「使用说明」时在线读取，改它不需要发版。
 
+## 命令行登录工具（无 GUI）
+
+`web/ilife_login.py` 用来在没有 App 的电脑上走完慧生活短信登录、取出 Token。刻意做成**分步命令**，方便让 AI 读图形验证码、你确认后再继续：
+
+```bash
+python ilife_login.py captcha --phone 13800000000   # 取图形验证码，输出图片路径
+python ilife_login.py sms --code 98119              # 提交图形码，服务端下发短信
+python ilife_login.py login --sms 123456            # 登录并打印 TOKEN
+python ilife_login.py check                         # 校验 TOKEN 是否仍有效
+```
+
+原理与 App 相同：把 `User-Agent` 等请求头伪造成官方安卓客户端（`Android_ilife798_3.1.9`）并复用签名算法。浏览器改不了 UA，所以网页版只能靠 Token 登录，而脚本可以。
+
+运行产生的状态与 Token 存在 `~/.ilife_login/`（不进项目目录、不入库）。文件头部有「给 AI 的操作手册」，也可 `python ilife_login.py guide` 打印。
+
+在线取用（可直接喂给 AI）：<https://raw.githubusercontent.com/yin-hush/ShowerLite/main/web/ilife_login.py>
+
 ## 构建
 
 推送到 GitHub 由 Actions 自动构建：`app/` 改动构建 APK（`android.yml`），`web/` 改动部署 Pages（`pages.yml`），纯文档改动不触发任何工作流。构建产物不入库（`ShowerLite-release.apk` 由脚本忽略），避免"下载了新 APK → 又触发一次构建"。
