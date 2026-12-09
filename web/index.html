@@ -72,11 +72,14 @@ input:focus{border-color:var(--blue)}
 .notice{font-size:13px;color:var(--sub);min-height:18px;margin:8px 2px}
 .step{font-size:14px;line-height:1.7;margin:6px 0}
 .opt{display:block;width:100%;text-align:left;margin:6px 0}
-.mrow{display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}
+.mrow{display:flex;align-items:center;gap:10px;background:var(--bg);border:0.5px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
 .mrow.dragging{box-shadow:0 8px 20px rgba(0,0,0,.18);opacity:.98;position:relative;z-index:5}
-.mhandle{cursor:grab;touch-action:none;color:var(--sub);font-size:18px;padding:0 12px 0 2px;-webkit-user-select:none;user-select:none}
-.mlab{display:flex;align-items:center;gap:8px;flex:1;font-size:15px;color:var(--ink)}
-.qlab{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--sub);white-space:nowrap;margin-left:6px}
+.mrow input[type="checkbox"]{flex:none;width:17px;height:17px;margin:0;padding:0;accent-color:var(--blue)}
+.mhandle{cursor:grab;touch-action:none;color:var(--sub);font-size:17px;line-height:1;padding:0 2px;-webkit-user-select:none;user-select:none;flex:none}
+.mlab{display:flex;align-items:center;gap:8px;flex:1;min-width:0;font-size:15px;color:var(--ink)}
+.mlab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qlab{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--sub);white-space:nowrap;flex:none;padding:5px 10px;border-radius:999px;border:0.5px solid var(--line);background:var(--card);cursor:pointer}
+.qlab.on{background:var(--pbc);border-color:transparent;color:var(--blue)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(20,24,30,.92);color:#fff;
   padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;max-width:80%;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
@@ -802,7 +805,7 @@ function pgHome(){
       sub.push(pgTypeName(d.dtype));sub.push('编号 '+d.goodsId);if(d.pinned)sub.push('置顶');
       c.appendChild(el('div',{class:'muted',text:sub.join(' · '),style:'margin-top:6px'}));
       c.appendChild(el('div',{class:'space'}));
-      if(load('pg_quick',false)) renderQuickSpouts(c,d);
+      if(load('pg_quick',true)) renderQuickSpouts(c,d);
       else c.appendChild(el('button',{class:'primary',text:pgAction(d.dtype),style:'width:100%',onclick:function(ev){if(ev)ev.stopPropagation();pgStart(d)}}));
       c.onclick=(function(dd){return function(){pgDeviceMenu(dd)}})(d);
       list.appendChild(c);
@@ -1319,7 +1322,7 @@ function render(){
 }
 function showModSettings(){
   var box=el('div');
-  box.appendChild(el('div',{class:'muted',text:'按住 ⠿ 拖动调整顺序，改完点「确定」',style:'margin-bottom:8px'}));
+  box.appendChild(el('div',{class:'muted',text:'按住 ⠿ 拖动调整顺序，改完点「确定」',style:'font-size:12px;line-height:1.5;margin-bottom:12px'}));
   var list=el('div');
   box.appendChild(list);
   ['hui','pg'].forEach(function(k){
@@ -1337,11 +1340,13 @@ function showModSettings(){
     };
     r.appendChild(h);
     r.appendChild(el('label',{class:'mlab'},[cb,el('span',{text:MOD_NAMES[k]||k})]));
-    // 胖乖那行右侧的「快捷接水」：勾上则设备卡直接列出出水口，省一次点击
+    // 胖乖那行右侧的「快捷接水」胶囊：勾上则设备卡直接列出出水口（默认开）
     if(k==='pg'){
       var qb=el('input',{type:'checkbox',class:'qcb'});
-      qb.checked=!!load('pg_quick',false);
-      r.appendChild(el('label',{class:'qlab'},[qb,el('span',{text:'快捷接水'})]));
+      qb.checked=!!load('pg_quick',true);
+      var qlab=el('label',{class:'qlab'+(qb.checked?' on':'')},[qb,el('span',{text:'快捷接水'})]);
+      qb.onchange=function(){qlab.className='qlab'+(qb.checked?' on':'')};
+      r.appendChild(qlab);
     }
     attachDrag(h,r,list);
     list.appendChild(r);
