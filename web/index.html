@@ -1147,10 +1147,10 @@ function pgDiag(){
    官方 H5 的请求不带 appSecret 签名，网页版同样不需要。 */
 var pgWash={goodsId:'',name:'',orgId:'',shopId:'',imei:'',categoryCode:'wash',order:null};
 
-/* 价格可能是分（洗衣套餐常见整数分），超过 100 按分处理 */
+/* 胖乖套餐/订单价格按「元」返回（官方 H5 也是 parseFloat(price).toFixed(2)） */
 function pgMoney(v){
-  var n=Number(v);if(isNaN(n))return '0';
-  return n>=100?(n/100).toFixed(2):String(n);
+  var n=Number(v);if(isNaN(n))return '0.00';
+  return (Math.round(n*100)/100).toFixed(2);
 }
 /* 从二维码 / 粘贴内容里取机器码 NQT；裸机器码原样返回 */
 function pgWashNqt(raw){
