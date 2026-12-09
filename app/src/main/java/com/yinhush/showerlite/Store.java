@@ -127,6 +127,10 @@ final class Store {
     }
     void pgDelaySec(int sec) { prefs.edit().putInt("pg_delay_sec", Math.max(5, Math.min(300, sec))).apply(); }
 
+    /** 快捷接水：设备卡直接列出出水口按钮，省掉「开始接水 → 选出水口」这一步。默认关。 */
+    boolean pgQuick() { return prefs.getBoolean("pg_quick", false); }
+    void pgQuick(boolean on) { prefs.edit().putBoolean("pg_quick", on).apply(); }
+
     /** 使用说明本地缓存（在线拉取成功后覆盖，失败时显示它）。 */
     String notesCache() { return prefs.getString("notes_cache", ""); }
     void notesCache(String text) {

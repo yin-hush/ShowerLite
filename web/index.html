@@ -76,6 +76,7 @@ input:focus{border-color:var(--blue)}
 .mrow.dragging{box-shadow:0 8px 20px rgba(0,0,0,.18);opacity:.98;position:relative;z-index:5}
 .mhandle{cursor:grab;touch-action:none;color:var(--sub);font-size:18px;padding:0 12px 0 2px;-webkit-user-select:none;user-select:none}
 .mlab{display:flex;align-items:center;gap:8px;flex:1;font-size:15px;color:var(--ink)}
+.qlab{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--sub);white-space:nowrap;margin-left:6px}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(20,24,30,.92);color:#fff;
   padding:10px 16px;border-radius:10px;font-size:14px;z-index:99;max-width:80%;text-align:center;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
@@ -97,15 +98,24 @@ var SALT_IOS='aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v';  // 研究项目用真实验证�
 var UA_IOS='iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9';
 var ILIFE='https://i.ilife798.com/api/v1';
 var QK='https://userapi.qiekj.com/';
-var VERSION='1.5.8';
+var VERSION='1.5.9';
 var MOD_NAMES={hui:'慧生活',pg:'胖乖生活'};
 function modOrder(){return load('mod_order','hui,pg')==='pg,hui'?'pg,hui':'hui,pg'}
 function modShow(k){return load('mod_'+k+'_show',true)}
+/* 模块顺序里第一个「可见」的模块 —— 它就是启动默认页 */
+function firstVisibleMod(){
+  var o=modOrder().split(',');
+  for(var i=0;i<o.length;i++) if(modShow(o[i])) return o[i];
+  return 'settings';
+}
+/* 启动落在哪个模块：有上次浏览记录就用它（且必须仍可见），否则按模块顺序取第一个 */
 var module=(function(){
   var saved=sessionStorage.getItem('campus_mod');
   var map={'0':'hui','1':'pg','2':'settings'};
-  var m=map[saved]||saved||'hui';
-  return (m==='hui'||m==='pg'||m==='settings')?m:'hui';
+  var m=map[saved]||saved||'';
+  if(m!=='hui'&&m!=='pg'&&m!=='settings')m='';
+  if(m&&m!=='settings'&&!modShow(m))m='';
+  return m||firstVisibleMod();
 })();
 var store={};
 var busy=false;
@@ -792,7 +802,8 @@ function pgHome(){
       sub.push(pgTypeName(d.dtype));sub.push('编号 '+d.goodsId);if(d.pinned)sub.push('置顶');
       c.appendChild(el('div',{class:'muted',text:sub.join(' · '),style:'margin-top:6px'}));
       c.appendChild(el('div',{class:'space'}));
-      c.appendChild(el('button',{class:'primary',text:pgAction(d.dtype),style:'width:100%',onclick:function(){pgStart(d)}}));
+      if(load('pg_quick',false)) renderQuickSpouts(c,d);
+      else c.appendChild(el('button',{class:'primary',text:pgAction(d.dtype),style:'width:100%',onclick:function(ev){if(ev)ev.stopPropagation();pgStart(d)}}));
       c.onclick=(function(dd){return function(){pgDeviceMenu(dd)}})(d);
       list.appendChild(c);
     });
@@ -870,8 +881,7 @@ async function pgStart(d){
   }catch(e){if(window._pgNotice)window._pgNotice.textContent=e.message||'启动失败';toast(e.message||'启动失败');busy=false}
 }
 /* 出水口选择：每个出水口给「立即接水 / 延迟 mm:ss」，延迟时长可就地修改 */
-function pgDelaySec(){var v=parseInt(load('pg_delay',30),10);return isNaN(v)?30:Math.max(5,Math.min(300,v))}
-function mmss(s){var m=Math.floor(s/60),r=s%60;return (m<10?'0':'')+m+':'+(r<10?'0':'')+r}
+function pgDelaySec(){var v=parseInt(load('pg_delay',30),10);return isNaN(v)?30:Math.max(5,Math.min(300,v))}function mmss(s){var m=Math.floor(s/60),r=s%60;return (m<10?'0':'')+m+':'+(r<10?'0':'')+r}
 function pgSkuDialog(t,d,skus){
   var delay=pgDelaySec(),delayBtns=[];
   var box=el('div');
@@ -906,6 +916,78 @@ function pgSkuDialog(t,d,skus){
   edit.appendChild(sIn);edit.appendChild(el('span',{text:'秒'}));
   box.appendChild(edit);
   dialog('选择出水口',box,[{t:'取消'}]);
+}
+
+/* ===== 快捷接水：设备卡直接列出出水口，省掉「开始接水→选出水口」=====
+   sku 列表按设备缓存（localStorage），点按钮时只发 unlock，走正常流程。 */
+function pgSkuCache(){var m=load('pg_skus',{});return (m&&typeof m==='object')?m:{}}
+function pgSaveSkuCache(m){save('pg_skus',m)}
+var pgSkuPending={};
+function ensurePgSkus(d){
+  var cache=pgSkuCache();
+  if(cache[d.goodsId]||pgSkuPending[d.goodsId])return;
+  pgSkuPending[d.goodsId]=true;
+  (async function(){
+    var out=null;
+    try{
+      var j=await qk('goods/normal/skus',{goodsId:d.goodsId},store.pg.token);
+      var arr=Array.isArray(j.data)?j.data:((j.data&&(j.data.data||j.data.skus))||[]);
+      out=[];
+      if(Array.isArray(arr))arr.forEach(function(o){var id=o.skuId||o.id;
+        if(id)out.push({id:String(id),name:o.name||o.skuName||o.feature||('出水口'+(out.length+1))})});
+    }catch(e){out=[]}          // 失败也记空数组，避免每次渲染都重刷接口
+    var c2=pgSkuCache();c2[d.goodsId]=out||[];pgSaveSkuCache(c2);
+    delete pgSkuPending[d.goodsId];
+    if(window._pgRenderList)window._pgRenderList();
+  })();
+}
+function pgDelayDialog(){
+  var delay=pgDelaySec();
+  var box=el('div');
+  var row=el('div',{style:'display:flex;align-items:center;gap:6px'});
+  var mIn=el('input',{type:'number',min:'0',max:'5',value:String(Math.floor(delay/60)),style:'width:64px'});
+  var sIn=el('input',{type:'number',min:'0',max:'59',value:String(delay%60),style:'width:64px'});
+  row.appendChild(el('span',{text:'延迟'}));
+  row.appendChild(mIn);row.appendChild(el('span',{text:'分'}));
+  row.appendChild(sIn);row.appendChild(el('span',{text:'秒'}));
+  box.appendChild(row);
+  box.appendChild(el('div',{class:'muted',text:'范围 5 秒 ~ 5 分',style:'margin-top:8px'}));
+  dialog('延迟接水时长',box,[{t:'取消'},{t:'保存',primary:true,fn:function(){
+    var m=Math.max(0,Math.min(5,parseInt(mIn.value,10)||0));
+    var s=Math.max(0,Math.min(59,parseInt(sIn.value,10)||0));
+    var v=Math.max(5,Math.min(300,m*60+s));
+    save('pg_delay',v);if(window._pgRenderList)window._pgRenderList();toast('已设置 '+mmss(v));
+  }}]);
+}
+function renderQuickSpouts(card,d){
+  var t=store.pg.token,delay=pgDelaySec();
+  var list=pgSkuCache()[d.goodsId];
+  if(!list){
+    ensurePgSkus(d);
+    card.appendChild(el('div',{class:'muted',text:'正在读取出水口…',style:'margin-top:8px'}));
+    return;
+  }
+  if(!list.length){
+    var retry=el('div',{class:'muted',text:'未取到出水口，点此重试',style:'margin-top:8px;color:var(--blue)'});
+    retry.onclick=function(ev){if(ev)ev.stopPropagation();
+      var c=pgSkuCache();delete c[d.goodsId];pgSaveSkuCache(c);
+      if(window._pgRenderList)window._pgRenderList();};
+    card.appendChild(retry);
+    return;
+  }
+  list.forEach(function(s){
+    card.appendChild(el('div',{class:'muted',text:s.name+'（'+s.id+'）',style:'margin-top:10px;font-size:12px'}));
+    var row=el('div',{style:'display:flex;gap:8px;margin-top:6px'});
+    var now=el('button',{class:'primary',text:'立即接水',style:'flex:1'});
+    now.onclick=function(ev){if(ev)ev.stopPropagation();pgCancelTimer();pgDoStart(t,d,s)};
+    var later=el('button',{text:'延迟 '+mmss(delay),style:'flex:1'});
+    later.onclick=function(ev){if(ev)ev.stopPropagation();pgSchedule(t,d,s,delay)};
+    row.appendChild(now);row.appendChild(later);
+    card.appendChild(row);
+  });
+  var setT=el('div',{class:'muted',text:'延迟时长 '+mmss(delay)+'　点击修改',style:'margin-top:8px;font-size:12px'});
+  setT.onclick=function(ev){if(ev)ev.stopPropagation();pgDelayDialog()};
+  card.appendChild(setT);
 }
 /* 延迟到点自动接水；倒计时显示在提示行，点提示行可取消 */
 function pgSchedule(t,d,sku,sec){
@@ -1224,9 +1306,9 @@ function renderNav(){
   });
 }
 function render(){
-  // 当前模块被隐藏时自动落到可见模块
+  // 当前模块被隐藏时自动落到第一个可见模块
   if(module!=='settings'&&!modShow(module)){
-    module=modShow('hui')?'hui':modShow('pg')?'pg':'settings';
+    module=firstVisibleMod();
   }
   renderNav();
   if(module==='hui'){store.hui=store.hui||{token:load('hui_token',''),phone:load('hui_phone',''),devices:load('hui_devices',[]),hidden:load('hui_hidden',[]),wallet:load('hui_wallet','')};
@@ -1255,6 +1337,12 @@ function showModSettings(){
     };
     r.appendChild(h);
     r.appendChild(el('label',{class:'mlab'},[cb,el('span',{text:MOD_NAMES[k]||k})]));
+    // 胖乖那行右侧的「快捷接水」：勾上则设备卡直接列出出水口，省一次点击
+    if(k==='pg'){
+      var qb=el('input',{type:'checkbox',class:'qcb'});
+      qb.checked=!!load('pg_quick',false);
+      r.appendChild(el('label',{class:'qlab'},[qb,el('span',{text:'快捷接水'})]));
+    }
     attachDrag(h,r,list);
     list.appendChild(r);
   });
@@ -1267,11 +1355,16 @@ function showModSettings(){
       if(c&&c.checked)any=true;
     });
     if(!any){toast('至少保留一个模块');setTimeout(showModSettings,50);return}
-    save('mod_order',o.join(',')==='pg,hui'?'pg,hui':'hui,pg');
+    var newOrder=o.join(',')==='pg,hui'?'pg,hui':'hui,pg';
+    // 顺序变了就清掉「上次浏览页」记录，下次打开按新顺序的第一个模块
+    if(newOrder!==modOrder()){try{sessionStorage.removeItem('campus_mod')}catch(e){}}
+    save('mod_order',newOrder);
     Array.prototype.forEach.call(list.children,function(rr){
       var c=rr.querySelector('input');
       save('mod_'+rr.getAttribute('data-k')+'_show',!!(c&&c.checked));
     });
+    var qb=list.querySelector('.qcb');
+    save('pg_quick',!!(qb&&qb.checked));
     renderNav();render();
   }}]);
 }

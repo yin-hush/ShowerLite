@@ -174,11 +174,15 @@ public class MainActivity extends Activity {
         mountShell();
         if (token.isEmpty() || store.reauth()) showLogin();
         else showHome();
-        // 启动时若慧生活被隐藏，自动切到可见模块（避免停在不可见的页面）
-        if (!store.moduleShow("hui")) {
-            switchModule(store.moduleShow("pg") ? 1 : 2);
+        // 启动落在哪个模块：按「模块设置」里的顺序取第一个可见模块（顺序第一 = 默认页）
+        String firstMod = store.moduleOrder().startsWith(MOD_PG) ? MOD_PG : MOD_HUI;
+        if (!store.moduleShow(firstMod)) {
+            String other = MOD_PG.equals(firstMod) ? MOD_HUI : MOD_PG;
+            firstMod = store.moduleShow(other) ? other : "settings";
         }
-        if (pangGuaiMode) {
+        if ("settings".equals(firstMod)) switchModule(2);
+        else if (MOD_PG.equals(firstMod)) switchModule(1);
+        if (pangGuaiMode && pgPage == null) {
             pgPage = new PangGuaiPage(this, store, this::syncModuleView);
             pgPage.onCreate();
         }
@@ -556,12 +560,13 @@ public class MainActivity extends Activity {
         box.addView(list);
 
         final java.util.LinkedHashMap<String, CheckBox> checks = new java.util.LinkedHashMap<>();
+        final CheckBox[] quickRef = new CheckBox[1];   // 胖乖「快捷接水」勾选框（只有胖乖行有）
         if (store.moduleOrder().startsWith(MOD_PG)) {
-            list.addView(moduleRow(MOD_PG, list, checks));
-            list.addView(moduleRow(MOD_HUI, list, checks));
+            list.addView(moduleRow(MOD_PG, list, checks, quickRef));
+            list.addView(moduleRow(MOD_HUI, list, checks, quickRef));
         } else {
-            list.addView(moduleRow(MOD_HUI, list, checks));
-            list.addView(moduleRow(MOD_PG, list, checks));
+            list.addView(moduleRow(MOD_HUI, list, checks, quickRef));
+            list.addView(moduleRow(MOD_PG, list, checks, quickRef));
         }
 
         AlertDialog dlg = new AlertDialog.Builder(this)
@@ -586,14 +591,16 @@ public class MainActivity extends Activity {
             for (java.util.Map.Entry<String, CheckBox> en : checks.entrySet()) {
                 store.moduleShow(en.getKey(), en.getValue().isChecked());
             }
+            if (quickRef[0] != null) store.pgQuick(quickRef[0].isChecked());
             applyModuleChange();
             dlg.dismiss();
         });
     }
 
-    /** 一行：⠿ 拖动手柄 + 模块名勾选框。改动只在弹窗内生效，点「确定」才落盘。 */
+    /** 一行：⠿ 拖动手柄 + 模块名勾选框（胖乖那行右侧多一个「快捷接水」）。改动点确定才落盘。 */
     private View moduleRow(final String key, final LinearLayout list,
-                           final java.util.Map<String, CheckBox> checks) {
+                           final java.util.Map<String, CheckBox> checks,
+                           final CheckBox[] quickRef) {
         final LinearLayout r = row();
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(dp(8), 0, dp(8), 0);
@@ -625,6 +632,18 @@ public class MainActivity extends Activity {
             b.setChecked(true);
         });
         r.addView(cb, new LinearLayout.LayoutParams(0, -2, 1));
+
+        // 胖乖行右侧的「快捷接水」：勾上则设备卡直接列出出水口按钮，省一次点击
+        if (MOD_PG.equals(key)) {
+            CheckBox quick = new CheckBox(this);
+            quick.setText("快捷接水");
+            quick.setTextSize(12);
+            quick.setTextColor(GRAY);
+            quick.setChecked(store.pgQuick());
+            quick.setPadding(0, 0, dp(4), 0);
+            quickRef[0] = quick;
+            r.addView(quick, new LinearLayout.LayoutParams(-2, -2));
+        }
 
         handle.setOnTouchListener(new View.OnTouchListener() {
             float grabOffset;   // 按下点相对本行顶部的偏移，保证拖动时行跟手

@@ -592,7 +592,11 @@ final class PangGuaiPage {
             boolean changed = false;
             for (PangGuaiApi.Device d : targets) {
                 try {
-                    List<PangGuaiApi.Sku> skus = PangGuaiApi.skus(t, d.goodsId);
+                    List<PangGuaiApi.Sku> skus = skuCache.get(d.goodsId);
+                    if (skus == null) {
+                        skus = PangGuaiApi.skus(t, d.goodsId);
+                        skuCache.put(d.goodsId, skus);
+                    }
                     if (skus.isEmpty()) continue;
                     PangGuaiApi.Sync s = PangGuaiApi.sync(t, skus.get(0).skuId);
                     String st = statusText(s.workStatus);
@@ -652,14 +656,97 @@ final class PangGuaiPage {
         TextView sub = text(subText.toString(), 12, GRAY);
         card.addView(sub);
         gap(card, 12);
-        Button start = button(actionLabel(d.dtype), true, v -> startWater(d));
-        start.setEnabled(!busy);
-        card.addView(start, new LinearLayout.LayoutParams(-1, dp(44)));
+        if (store.pgQuick()) {
+            // 快捷接水：卡上直接列出每个出水口，省掉「开始接水 → 选出水口」那一步
+            addQuickSpouts(card, d);
+        } else {
+            Button start = button(actionLabel(d.dtype), true, v -> startWater(d));
+            start.setEnabled(!busy);
+            card.addView(start, new LinearLayout.LayoutParams(-1, dp(44)));
+        }
         card.setOnLongClickListener(v -> { showDeviceMenu(d); return true; });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(10);
         card.setLayoutParams(lp);
         return card;
+    }
+
+    /** 出水口列表缓存：快捷模式渲染要用，查状态也要用，避免重复请求。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, List<PangGuaiApi.Sku>>
+            skuCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> skuLoading =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+
+    /** 后台取一次出水口列表，取到后重绘（失败也写空列表，避免反复刷接口）。 */
+    private void ensureSkus(final String t, final PangGuaiApi.Device d) {
+        if (skuCache.containsKey(d.goodsId) || !skuLoading.add(d.goodsId)) return;
+        final int epoch = generation;
+        worker.execute(() -> {
+            List<PangGuaiApi.Sku> got = null;
+            try {
+                got = PangGuaiApi.skus(t, d.goodsId);
+            } catch (Exception ignored) {
+            }
+            final List<PangGuaiApi.Sku> put = (got == null ? new ArrayList<>() : got);
+            skuCache.put(d.goodsId, put);
+            skuLoading.remove(d.goodsId);
+            handler.post(() -> {
+                if (epoch == generation && !loginPage) renderDevices();
+            });
+        });
+    }
+
+    /** 快捷模式的出水口区：每个出水口一行小标题 + 「立即接水 / 延迟 mm:ss」。 */
+    private void addQuickSpouts(LinearLayout card, final PangGuaiApi.Device d) {
+        final String t = token;
+        List<PangGuaiApi.Sku> skus = skuCache.get(d.goodsId);
+        if (skus == null) {
+            ensureSkus(t, d);
+            card.addView(text("正在读取出水口…", 12, GRAY));
+            return;
+        }
+        if (skus.isEmpty()) {
+            TextView retry = text("未取到出水口，点此重试", 12, BLUE);
+            retry.setPadding(0, dp(4), 0, dp(4));
+            retry.setOnClickListener(v -> {
+                skuCache.remove(d.goodsId);
+                renderDevices();
+            });
+            card.addView(retry);
+            return;
+        }
+        for (final PangGuaiApi.Sku s : skus) {
+            TextView nm = text(s.name + "（" + s.skuId + "）", 12, GRAY);
+            card.addView(nm);
+            gap(card, 6);
+            LinearLayout btns = row();
+            Button now = button("立即接水", true, v -> {
+                cancelPendingStart();
+                doStart(t, d, store.pgPayMethod(), s.skuId, s.name);
+            });
+            btns.addView(now, new LinearLayout.LayoutParams(0, dp(42), 1));
+            Button later = button("", false,
+                    v -> scheduleStart(t, d, store.pgPayMethod(), s.skuId, s.name));
+            later.setText(delayLabel(store.pgDelaySec()));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1);
+            lp.leftMargin = dp(8);
+            btns.addView(later, lp);
+            card.addView(btns, new LinearLayout.LayoutParams(-1, -2));
+            gap(card, 8);
+        }
+        TextView setTime = new TextView(activity);
+        String timeText = fmtDelay(store.pgDelaySec());
+        String full = "延迟时长 " + timeText + "　点击修改";
+        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(full);
+        int idx = full.indexOf(timeText);
+        ssb.setSpan(new android.text.style.ForegroundColorSpan(BLUE), idx, idx + timeText.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        setTime.setText(ssb);
+        setTime.setTextSize(12);
+        setTime.setTextColor(GRAY);
+        setTime.setPadding(0, dp(2), 0, 0);
+        setTime.setOnClickListener(v -> showDelaySetter());
+        card.addView(setTime);
     }
 
     private void showDeviceMenu(final PangGuaiApi.Device d) {
@@ -1076,6 +1163,7 @@ final class PangGuaiPage {
                         }
                         store.pgDelaySec(v);
                         Toast.makeText(activity, "已设置：" + fmtDelay(v), Toast.LENGTH_SHORT).show();
+                        if (store.pgQuick()) renderDevices();   // 快捷模式按钮文案跟着变
                     } catch (Exception e) {
                         Toast.makeText(activity, "请输入数字", Toast.LENGTH_SHORT).show();
                     }
