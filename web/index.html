@@ -642,6 +642,7 @@ async function startScan(){
   }catch(e){dialog('无法打开摄像头','请在系统设置里允许本网页使用相机，或手动输入设备编号。',[{t:'知道了'}])}
 }
 function handleScan(code){
+  if(window._scanTarget==='wash'){window._scanTarget='';pgWashFromCode(code);return}
   if(module==='hui'){
     var did=parseDid(code);
     if(!did){toast('未识别到设备编号');return}
@@ -790,10 +791,14 @@ function pgHome(){
   setTimeout(pgFillStatuses,300);   // 进页面就补一次状态（有缓存先用缓存）
   function renderList(){
     list.innerHTML='';
+    if(active===0)list.appendChild(pgWashEntry());   // 洗烘页首卡：洗衣机（扫码/机器码 → 选套餐下单）
     var filter=dtypes[active];
     var arr=store.pg.devices.filter(function(d){return filter<0||Number(d.dtype)===filter});
     arr.sort(function(a,b){return(b.pinned?1:0)-(a.pinned?1:0)});
-    if(!arr.length){list.appendChild(el('div',{class:'empty',html:'<b>暂无设备</b>点击「扫一扫」添加，或点「刷新」读取历史设备<br>长按设备可改名/置顶/改类型/删除'}));return}
+    if(!arr.length){
+      if(active===0)list.appendChild(el('div',{class:'muted',text:'暂无已添加的洗烘设备',style:'text-align:center;padding:6px 0 16px'}));
+      else list.appendChild(el('div',{class:'empty',html:'<b>暂无设备</b>点击「扫一扫」添加，或点「刷新」读取历史设备<br>长按设备可改名/置顶/改类型/删除'}));
+      return}
     arr.forEach(function(d){
       var c=el('div',{class:'card'});
       var head=el('div',{class:'row'});
@@ -805,8 +810,11 @@ function pgHome(){
       sub.push(pgTypeName(d.dtype));sub.push('编号 '+d.goodsId);if(d.pinned)sub.push('置顶');
       c.appendChild(el('div',{class:'muted',text:sub.join(' · '),style:'margin-top:6px'}));
       c.appendChild(el('div',{class:'space'}));
-      if(load('pg_quick',true)) renderQuickSpouts(c,d);
-      else c.appendChild(el('button',{class:'primary',text:pgAction(d.dtype),style:'width:100%',onclick:function(ev){if(ev)ev.stopPropagation();pgStart(d)}}));
+      if(load('pg_quick',true)&&Number(d.dtype)!==10) renderQuickSpouts(c,d);
+      else c.appendChild(el('button',{class:'primary',text:(Number(d.dtype)===10?'选套餐下单':pgAction(d.dtype)),style:'width:100%',onclick:function(ev){
+        if(ev)ev.stopPropagation();
+        if(Number(d.dtype)===10)pgWashDetail(d.goodsId,d.name); else pgStart(d);
+      }}));
       c.onclick=(function(dd){return function(){pgDeviceMenu(dd)}})(d);
       list.appendChild(c);
     });
@@ -1130,6 +1138,409 @@ function pgDiag(){
   var box=el('div',{style:'font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:50vh;overflow:auto'});
   box.textContent='（刷新或接水后这里会显示接口原始返回，用于排查）\n\n最近设备：'+load('pg_last_devices','(无)')+'\n\nSKU：'+load('pg_last_skus','(无)');
   dialog('设备接口诊断',box,[{t:'关闭'}]);
+}
+
+/* ================= 胖乖 · 洗衣机（洗衣 / 洗烘） =================
+   流程参考 github.com/233576/pangguai-ios，接口与官方 H5 一致：
+   扫码 goods/scan/v2 → 详情 goods/normal/details → 套餐 goods/normal/skus
+   → 下单 trade/create → 支付 pay/unify/pay(余额) 或 pay/unify/prePay → 到账查 order/pay_status
+   官方 H5 的请求不带 appSecret 签名，网页版同样不需要。 */
+var pgWash={goodsId:'',name:'',orgId:'',shopId:'',imei:'',categoryCode:'wash',order:null};
+
+/* 价格可能是分（洗衣套餐常见整数分），超过 100 按分处理 */
+function pgMoney(v){
+  var n=Number(v);if(isNaN(n))return '0';
+  return n>=100?(n/100).toFixed(2):String(n);
+}
+/* 从二维码 / 粘贴内容里取机器码 NQT；裸机器码原样返回 */
+function pgWashNqt(raw){
+  var s=(raw||'').trim();if(!s)return '';
+  var m=s.match(/(?:^|[?&])(?:NQT|nqt|SN|sn)=([^&#]+)/);
+  if(m)return decodeURIComponent(m[1]);
+  if(/^https?:\/\//i.test(s)){
+    try{var u=new URL(s);['NQT','nqt','SN','sn'].forEach(function(k){var v=u.searchParams.get(k);if(v&&!m)m=v});}catch(e){}
+    return m?decodeURIComponent(m[1]):'';   // 是链接但没带机器码 → 视为无效
+  }
+  return s;
+}
+function pgWashErr(j){
+  var c=j&&j.code,m=qkMsg(j)||'操作失败';
+  if(c===2||c===401||m.indexOf('未登录')>=0||m.indexOf('登录')>=0)return '登录已过期，请重新登录胖乖生活';
+  if(c===-1&&(m.indexOf('版本过低')>=0||m.indexOf('升级')>=0))return '登录状态异常，请重新登录胖乖生活后重试';
+  if(c===4000||m.indexOf('设备未绑定')>=0)return '这台机器没在平台绑定商家，暂时用不了（4000），换一台试试';
+  if(c===2128)return '你有一笔没付款的洗衣订单挡着，先去「订单」里处理掉';
+  return m;
+}
+/* 洗烘页首卡 */
+function pgWashEntry(){
+  var c=el('div',{class:'card'});
+  c.appendChild(el('div',{text:'洗衣机',style:'font-weight:700;font-size:16px'}));
+  c.appendChild(el('div',{class:'muted',text:'扫码或输入机器码 → 选套餐 → 余额 / 支付宝付款',style:'margin-top:6px'}));
+  c.appendChild(el('div',{class:'space'}));
+  c.appendChild(el('button',{class:'primary',text:'进入洗衣机',style:'width:100%',onclick:function(ev){
+    if(ev)ev.stopPropagation();pgWashPage();
+  }}));
+  return c;
+}
+/* 洗衣机首页：识别机器 + 最近用过的洗衣机 */
+function pgWashPage(){
+  pgCancelTimer();
+  var box=el('div');
+  var top=el('div',{class:'topbtns'});
+  top.appendChild(el('button',{text:'← 返回',onclick:function(){pgHome()}}));
+  top.appendChild(el('button',{text:'刷新',onclick:function(){pgWashPage()}}));
+  top.appendChild(el('button',{text:'订单',onclick:function(){pgWashOrders()}}));
+  box.appendChild(top);
+  box.appendChild(el('div',{class:'title-lg',text:'洗衣机'}));
+
+  var card=el('div',{class:'card'});
+  card.appendChild(el('div',{text:'识别机器',style:'font-weight:700'}));
+  var inp=el('input',{placeholder:'粘贴二维码内容或机器码',style:'margin-top:8px'});
+  card.appendChild(inp);
+  var row=el('div',{style:'display:flex;gap:8px;margin-top:8px'});
+  row.appendChild(el('button',{class:'primary',text:'识别',style:'flex:1',onclick:function(){
+    var v=inp.value.trim();if(!v){toast('请先输入机器码');return}pgWashFromCode(v);
+  }}));
+  row.appendChild(el('button',{text:'扫码',style:'flex:1',onclick:function(){
+    window._scanTarget='wash';scanQr();
+  }}));
+  card.appendChild(row);
+  card.appendChild(el('div',{class:'hint',text:'机器码就在机器面板/二维码里，形如 NQT=xxxx'}));
+  box.appendChild(card);
+
+  var recent=el('div');box.appendChild(recent);
+  $('#main').innerHTML='';$('#main').appendChild(box);$('#main').scrollTop=0;
+  pgWashRecent(recent);
+}
+/* 最近用过的洗衣机（categoryCode=wash） */
+async function pgWashRecent(box){
+  if(!box)return;
+  box.innerHTML='';
+  var t=store.pg&&store.pg.token;
+  if(!t){box.appendChild(el('div',{class:'muted',text:'请先登录胖乖生活'}));return}
+  var card=el('div',{class:'card'});
+  card.appendChild(el('div',{text:'最近用过的洗衣机',style:'font-weight:700'}));
+  var hint=el('div',{class:'muted',text:'正在读取…',style:'margin-top:8px'});
+  card.appendChild(hint);box.appendChild(card);
+  try{
+    var j=await qk('goods/latestUsed',{categoryCode:'wash'},t);
+    if(!qkOk(j))throw new Error(pgWashErr(j));
+    var out=[];collectDevices(j.data,out);
+    hint.remove();
+    if(!out.length){card.appendChild(el('div',{class:'muted',text:'还没有用过洗衣机，扫码添加一台吧',style:'margin-top:8px'}));return}
+    out.forEach(function(d){
+      card.appendChild(el('button',{class:'opt',text:d.name+'（编号 '+d.goodsId+'）',onclick:function(){
+        pgWashDetail(d.goodsId,d.name);
+      }}));
+    });
+  }catch(e){hint.textContent=e.message||'读取失败'}
+}
+/* 扫码/输入 → goods/scan/v2 → 设备详情 */
+async function pgWashFromCode(raw){
+  var t=store.pg&&store.pg.token;if(!t){toast('请先登录胖乖生活');return}
+  var nqt=pgWashNqt(raw);
+  if(!nqt){toast('没识别到机器码，扫机器上的二维码试试');return}
+  if(busy){toast('正在处理上一个请求');return}
+  busy=true;toast('正在识别机器…');
+  try{
+    var j=await qk('goods/scan/v2',{NQT:nqt},t);
+    if(!qkOk(j))throw new Error(pgWashErr(j));
+    var d=j.data||{};
+    var gid=String(d.id||d.goodsId||'');
+    if(!gid)throw new Error('识别失败：服务端没返回设备编号');
+    busy=false;
+    pgWashDetail(gid,d.name||d.goodsName||d.machineName||('洗衣机 '+nqt));
+  }catch(e){toast(e.message||'识别失败');busy=false}
+}
+/* 设备详情 + 套餐 */
+async function pgWashDetail(goodsId,fallbackName){
+  var t=store.pg&&store.pg.token;if(!t){toast('请先登录胖乖生活');return}
+  var box=el('div');
+  var top=el('div',{class:'topbtns'});
+  top.appendChild(el('button',{text:'← 返回',onclick:function(){pgWashPage()}}));
+  top.appendChild(el('button',{text:'订单',onclick:function(){pgWashOrders()}}));
+  box.appendChild(top);
+  var card=el('div',{class:'card'});
+  card.appendChild(el('div',{text:fallbackName||'洗衣机',style:'font-weight:700;font-size:16px'}));
+  var info=el('div',{class:'muted',text:'正在读取设备信息与套餐…',style:'margin-top:8px'});
+  card.appendChild(info);box.appendChild(card);
+  var plansBox=el('div');box.appendChild(plansBox);
+  $('#main').innerHTML='';$('#main').appendChild(box);$('#main').scrollTop=0;
+  try{
+    var dj=await qk('goods/normal/details',{goodsId:goodsId},t);
+    if(!qkOk(dj))throw new Error(pgWashErr(dj));
+    var d=dj.data||{};
+    pgWash.goodsId=String(goodsId);
+    pgWash.name=d.name||d.goodsName||d.machineName||fallbackName||'洗衣机';
+    pgWash.orgId=String(d.orgId||'');
+    pgWash.shopId=String(d.shopId||'');
+    pgWash.imei=String(d.imei||'');
+    pgWash.categoryCode=String(d.categoryCode||'wash');
+    var sub=[];
+    if(d.orgName||d.shopName)sub.push(d.orgName||d.shopName);
+    sub.push('编号 '+goodsId);
+    if(d.consumerServicePhone)sub.push('客服 '+d.consumerServicePhone);
+    info.textContent=sub.join(' · ');
+    var sj=await qk('goods/normal/skus',{goodsId:goodsId},t);
+    var raw=sj&&sj.data,arr=[];
+    if(Array.isArray(raw))arr=raw;
+    else if(raw&&Array.isArray(raw.skus))arr=raw.skus;
+    else if(raw&&Array.isArray(raw.data))arr=raw.data;
+    var plans=[];
+    arr.forEach(function(o){
+      var id=o.skuId||o.id;if(!id)return;
+      plans.push({id:String(id),
+        name:o.name||o.skuName||o.feature||o.title||('套餐'+(plans.length+1)),
+        desc:o.remark||o.description||o.instruction||'',
+        price:o.price!=null?o.price:(o.salePrice!=null?o.salePrice:'')});
+    });
+    if(!plans.length)throw new Error('这台机器没有可用套餐');
+    pgWashRenderPlans(plansBox,plans);
+  }catch(e){info.textContent=e.message||'读取失败';info.style.color='var(--red)'}
+}
+function pgWashRenderPlans(container,plans){
+  container.innerHTML='';
+  var card=el('div',{class:'card'});
+  card.appendChild(el('div',{text:'选择套餐',style:'font-weight:700'}));
+  var list=el('div',{style:'margin-top:10px'});
+  var btn=el('button',{class:'primary',style:'width:100%;margin-top:12px'});
+  var cur=0;
+  function paint(){
+    list.innerHTML='';
+    plans.forEach(function(p,i){
+      var row=el('div',{class:'mrow',style:'display:block;cursor:pointer'+(i===cur?';border-color:var(--blue);box-shadow:0 0 0 1px var(--blue) inset':'')});
+      var h=el('div',{class:'row'});
+      h.appendChild(el('div',{class:'grow',text:p.name,style:'font-weight:700'}));
+      h.appendChild(el('span',{text:'¥'+pgMoney(p.price),style:'font-weight:700;color:var(--blue)'}));
+      row.appendChild(h);
+      if(p.desc)row.appendChild(el('div',{class:'muted',text:p.desc,style:'margin-top:6px'}));
+      row.onclick=function(){cur=i;paint()};
+      list.appendChild(row);
+    });
+    btn.textContent='下单 ¥'+pgMoney(plans[cur].price);
+  }
+  paint();
+  card.appendChild(list);card.appendChild(btn);container.appendChild(card);
+  btn.onclick=function(){pgWashCreateOrder(plans[cur])};
+}
+/* 下单：items / promotions 都是 JSON 字符串 */
+async function pgWashCreateOrder(plan){
+  if(busy){toast('正在处理上一个请求');return}
+  var t=store.pg.token;
+  busy=true;toast('正在下单…');
+  var items=JSON.stringify([{amount:'1',goodsId:pgWash.goodsId,num:'1',skuId:plan.id,soldType:'1'}]);
+  try{
+    var j=await qk('trade/create',{items:items,promotions:'[]'},t);
+    if(!qkOk(j)){
+      // 少数机器要求带一条「折扣券占位」，按官方客户端写法再试一次
+      var p2='[{"assetId":"0","oldPromotionId":"3482","orgId":"'+pgWash.orgId+'","promotionId":"0","promotionType":"4"}]';
+      var j2=await qk('trade/create',{items:items,promotions:p2},t);
+      if(qkOk(j2))j=j2;
+    }
+    if(!qkOk(j))throw new Error(pgWashErr(j));
+    var d=j.data||{};
+    pgWash.order={orderId:String(d.orderId||''),orderNo:String(d.orderNo||d.tradeNo||d.orderId||'')};
+    if(!pgWash.order.orderNo)throw new Error('下单成功但没拿到订单号');
+    pgWash.plan=plan;
+    busy=false;toast('下单成功，请选择支付方式');
+    pgWashPaySheet(plan);
+  }catch(e){toast(e.message||'下单失败');busy=false}
+}
+/* 支付方式 */
+async function pgWashPaySheet(plan){
+  var t=store.pg.token,o=pgWash.order;
+  var box=el('div');
+  box.appendChild(el('div',{class:'muted',text:pgWash.name+' · '+plan.name}));
+  box.appendChild(el('div',{style:'font-size:24px;font-weight:800;margin:8px 0',text:'¥'+pgMoney(plan.price)}));
+  box.appendChild(el('div',{class:'muted',text:'订单号 '+o.orderNo,style:'word-break:break-all'}));
+  var opts=el('div',{style:'margin-top:12px'});
+  opts.appendChild(el('div',{class:'muted',text:'正在读取可用支付方式…'}));
+  box.appendChild(opts);
+  dialog('确认支付',box,[{t:'稍后支付'}]);
+  try{
+    var j=await qk('pay/ticket/getAvailablePayTypeList',
+      {goodsId:pgWash.goodsId,shopId:pgWash.shopId,orgId:pgWash.orgId,imei:pgWash.imei,categoryCode:pgWash.categoryCode},t);
+    var list=[];
+    if(qkOk(j)&&Array.isArray(j.data))j.data.forEach(function(x){
+      var ty=Number(x.payType);if(ty>0)list.push({type:ty,name:x.payTypeName||pgPayName(ty)});
+    });
+    if(!list.length)list=[{type:2,name:'余额支付'},{type:13,name:'支付宝'}];
+    opts.innerHTML='';
+    list.forEach(function(x){
+      opts.appendChild(el('button',{class:'opt',text:x.name,onclick:function(){
+        $('#modal').classList.remove('show');pgWashPayWith(x.type,x.name);
+      }}));
+    });
+    opts.appendChild(el('button',{class:'opt danger',text:'撤销这笔订单（不扣费）',onclick:function(){
+      $('#modal').classList.remove('show');pgWashCancel(o.orderId);
+    }}));
+    if(pgWash.shopId)opts.appendChild(el('button',{class:'opt',text:'余额不足？去官方 H5 充值',onclick:function(){
+      window.open('https://h5.qiekj.com/buyGold?shopId='+encodeURIComponent(pgWash.shopId)
+        +'&token='+encodeURIComponent(store.pg.token),'_blank');
+    }}));
+    opts.appendChild(el('div',{class:'hint',text:'余额是胖乖「小票」，不足时先到官方 H5 充值；支付宝会跳到支付宝付款。'}));
+  }catch(e){
+    opts.innerHTML='';
+    opts.appendChild(el('div',{class:'muted',text:'读取支付方式失败：'+(e.message||'')}));
+  }
+}
+function pgPayName(t){
+  t=Number(t);
+  if(t===2)return '余额支付';
+  if(t===13||t===15)return '支付宝';
+  if(t===31||t===32)return '微信支付';
+  return '支付方式 '+t;
+}
+/* 余额直接扣（payType=2），其它渠道先 prePay 取支付串 */
+async function pgWashPayWith(type,name){
+  var t=store.pg.token,o=pgWash.order;
+  type=Number(type);
+  busy=true;toast('正在发起'+(name||'支付')+'…');
+  try{
+    if(type===2){
+      var j=await qk('pay/unify/pay',{orderNo:o.orderNo,payType:2},t);
+      if(!qkOk(j))throw new Error(pgWashErr(j));
+      busy=false;toast('余额支付成功');
+      pgWashWatchPaid(o.orderNo,2,0);
+      return;
+    }
+    var p=await qk('pay/unify/prePay',{orderNo:o.orderNo,payType:type},t);
+    if(!qkOk(p))throw new Error(pgWashErr(p));
+    var str=pgDeepPayParam(p.data||p);
+    if(!str)throw new Error('服务端没返回支付串');
+    var alt=pgPayUrl(str,type);
+    var box=el('div');
+    box.appendChild(el('div',{class:'muted',text:'订单号 '+o.orderNo,style:'word-break:break-all'}));
+    box.appendChild(el('div',{style:'margin-top:10px;word-break:break-all;font-size:12px;color:var(--sub)',text:alt.url||str}));
+    var row=el('div',{style:'display:flex;gap:8px;margin-top:12px'});
+    if(alt.url)row.appendChild(el('button',{class:'primary',text:alt.label,style:'flex:1',onclick:function(){
+      // alipays:// / weixin:// 这类自定义 scheme，window.open 常被拦，直接跳当前页更稳
+      if(/^[a-z]+:\/\//i.test(alt.url)&&!/^https?:\/\//i.test(alt.url))location.href=alt.url;
+      else window.open(alt.url,'_blank');
+    }}));
+    row.appendChild(el('button',{text:'复制链接',style:'flex:1',onclick:function(){
+      copyText(alt.copy||str).then(function(){toast('已复制')});
+    }}));
+    box.appendChild(row);
+    box.appendChild(el('div',{class:'hint',text:'跳不过去就把链接复制到手机浏览器打开；付完回到这里点「我付好了」。'}));
+    dialog('去支付',box,[
+      {t:'我付好了',primary:true,fn:function(){pgWashWatchPaid(o.orderNo,type,0)}},
+      {t:'稍后'}
+    ]);
+  }catch(e){toast(e.message||'发起支付失败')}
+  busy=false;
+}
+/* 支付串可能藏在 data 任意一层 */
+function pgDeepPayParam(node){
+  var keys=['prepayParam','payParam','payParams','payInfo','payInfoStr','orderString','orderStr',
+    'prepayString','mweb_url','mwebUrl','h5_url','h5Url','payUrl','pay_url','code_url','codeUrl'];
+  var found='';
+  (function walk(o,depth){
+    if(found||!o||typeof o!=='object'||depth>6)return;
+    if(Array.isArray(o)){o.forEach(function(x){walk(x,depth+1)});return}
+    keys.forEach(function(k){
+      if(found)return;var v=o[k];
+      if(typeof v==='string'&&v.trim()&&v.trim()!=='111111')found=v.trim();
+    });
+    Object.keys(o).forEach(function(k){if(!found&&o[k]&&typeof o[k]==='object')walk(o[k],depth+1)});
+  })(node,0);
+  return found;
+}
+function pgPayUrl(raw,type){
+  var s=(raw||'').trim();
+  if(/^alipays:\/\//i.test(s))return{url:s,label:'打开支付宝',copy:s};
+  if(/^weixin:\/\//i.test(s)||/^wxp:\/\//i.test(s))return{url:s,label:'打开微信',copy:s};
+  if(/^https?:\/\//i.test(s))return{url:s,label:'打开支付页',copy:s};
+  if(type===13||type===15){
+    var u='alipays://platformapi/startapp?appId=20000125&orderSuffix='+encodeURIComponent(s);
+    return{url:u,label:'打开支付宝',copy:u};
+  }
+  return{url:'',label:'',copy:s};
+}
+/* 轮询支付结果 */
+async function pgWashWatchPaid(orderNo,type,tries){
+  tries=tries||0;
+  var t=store.pg.token;
+  try{
+    var j=await qk('order/pay_status',{orderNo:orderNo,payType:type},t);
+    var paid=qkOk(j)&&(j.data===true||j.data==='true'||j.data===1||j.data==='1');
+    if(paid){pgWashDone();return}
+  }catch(e){}
+  if(tries>=8){
+    dialog('还没查到付款','服务端暂时没确认这笔订单已支付。可以过一会儿再查，或到官方 App 的订单里看看。',[{t:'知道了'}]);
+    return;
+  }
+  toast('等待支付结果…');
+  setTimeout(function(){pgWashWatchPaid(orderNo,type,tries+1)},2500);
+}
+function pgWashDone(){
+  var o=pgWash.order||{};
+  var box=el('div');
+  var head=el('div',{style:'background:var(--green);color:#fff;padding:18px;text-align:center;border-radius:12px 12px 0 0'});
+  head.appendChild(el('div',{text:'✓',style:'font-size:30px'}));
+  head.appendChild(el('div',{text:'付款成功',style:'font-size:20px;font-weight:800'}));
+  box.appendChild(head);
+  var body=el('div',{style:'padding:16px'});
+  body.appendChild(el('div',{text:'订单号 '+o.orderNo,style:'font-weight:700;margin-bottom:10px;word-break:break-all'}));
+  ['1  按机器提示放好衣物、关好门','2  洗衣机一般几十秒内自动启动','3  结束后可在「订单」里查看记录'].forEach(function(s){
+    body.appendChild(el('div',{class:'step',text:s}));
+  });
+  box.appendChild(body);
+  dialog('',box,[
+    {t:'查看订单',fn:function(){pgWashOrders()}},
+    {t:'返回',primary:true,fn:function(){pgWashPage()}}
+  ]);
+}
+async function pgWashCancel(orderId){
+  var t=store.pg.token;
+  if(!orderId){toast('没有订单号');return}
+  try{
+    var j=await qk('order/cancel',{orderId:orderId},t);
+    if(!qkOk(j))throw new Error(pgWashErr(j));
+    toast('订单已撤销');pgWashPage();
+  }catch(e){toast(e.message||'撤销失败')}
+}
+/* 订单列表（只读） */
+async function pgWashOrders(){
+  var t=store.pg&&store.pg.token;if(!t){toast('请先登录胖乖生活');return}
+  var box=el('div');
+  var top=el('div',{class:'topbtns'});
+  top.appendChild(el('button',{text:'← 返回',onclick:function(){pgWashPage()}}));
+  top.appendChild(el('button',{text:'刷新',onclick:function(){pgWashOrders()}}));
+  box.appendChild(top);
+  box.appendChild(el('div',{class:'title-lg',text:'洗衣订单'}));
+  var card=el('div',{class:'card'});
+  card.appendChild(el('div',{class:'muted',text:'正在读取…'}));
+  box.appendChild(card);
+  $('#main').innerHTML='';$('#main').appendChild(box);$('#main').scrollTop=0;
+  try{
+    var j=await qk('order/list',{page:'1',pageSize:'20',orderStatus:''},t);
+    if(!qkOk(j))throw new Error(pgWashErr(j));
+    var d=j.data||{},arr=[];
+    if(Array.isArray(d))arr=d;
+    else if(Array.isArray(d.list))arr=d.list;
+    else if(Array.isArray(d.rows))arr=d.rows;
+    else if(Array.isArray(d.records))arr=d.records;
+    card.innerHTML='';
+    if(!arr.length){card.appendChild(el('div',{class:'muted',text:'还没有洗衣订单'}));return}
+    arr.forEach(function(o){
+      var c=el('div',{class:'mrow',style:'display:block'});
+      var h=el('div',{class:'row'});
+      h.appendChild(el('div',{class:'grow',text:(o.goodsName||o.name||'洗衣')+(o.machineName?(' · '+o.machineName):''),style:'font-weight:700'}));
+      h.appendChild(el('span',{text:'¥'+pgMoney(o.realPrice!=null?o.realPrice:o.price),style:'font-weight:700;color:var(--blue)'}));
+      c.appendChild(h);
+      var sub=[];
+      if(o.orderNo)sub.push(o.orderNo);
+      var st=o.statusName||o.orderStatusName||o.status||o.orderStatus;
+      if(st!==undefined&&st!==null&&st!=='')sub.push('状态 '+st);
+      if(o.createTime)sub.push(String(o.createTime));
+      c.appendChild(el('div',{class:'muted',text:sub.join(' · '),style:'margin-top:6px;word-break:break-all'}));
+      var unpaid=(o.orderStatus===1||o.orderStatus==='1'||/未支付|待支付/.test(String(st||'')));
+      var oid=String(o.id||o.orderId||'');
+      if(unpaid&&oid)c.appendChild(el('button',{text:'撤销订单',style:'margin-top:8px',onclick:function(){pgWashCancel(oid)}}));
+      card.appendChild(c);
+    });
+  }catch(e){card.innerHTML='';card.appendChild(el('div',{class:'muted',text:e.message||'读取失败'}))}
 }
 
 /* ================= 设置页 ================= */
